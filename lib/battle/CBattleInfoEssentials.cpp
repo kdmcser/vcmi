@@ -397,6 +397,13 @@ bool CBattleInfoEssentials::battleCanSurrender(const PlayerColor & player) const
 	return battleCanFlee(player) && !iAmSiegeDefender && battleHasHero(otherSide(side));
 }
 
+bool CBattleInfoEssentials::battleRoundLimitReached() const
+{
+	RETURN_IF_NOT_BATTLE(false);
+	const int limit = LIBRARY->engineSettings()->getInteger(EGameSettings::COMBAT_AI_RETREAT_ROUND_LIMIT);
+	return limit > 0 && getBattle()->getRound() >= limit;
+}
+
 bool CBattleInfoEssentials::battleHasHero(BattleSide side) const
 {
 	RETURN_IF_NOT_BATTLE(false);

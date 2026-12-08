@@ -111,7 +111,8 @@
 				"oneHexTriggersObstacles" :     { "type" : "boolean" },
 				"layouts" :                     { "type" : "object" },
 				"areaShotCanTargetEmptyHex" :   { "type" : "boolean" },
-				"noSpellHitAndRunRounds" :      { "type" : "number" }
+				"noSpellHitAndRunRounds" :      { "type" : "number" },
+				"aiRetreatRoundLimit" :         { "type" : "number" }
 			}
 		},
 		"creatures": {

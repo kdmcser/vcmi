@@ -278,6 +278,10 @@ std::optional<BattleAction> CBattleAI::considerFleeingOrSurrendering(const Battl
 	bs.ourHero = cb->getBattle(battleID)->battleGetMyHero();
 	bs.enemyHero = nullptr;
 
+	// Prevent endless battles between sides that can not kill each other
+	if(bs.canFlee && playerID.isValidPlayer() && cb->getBattle(battleID)->battleRoundLimitReached())
+		return BattleAction::makeRetreat(bs.ourSide);
+
 	for(auto stack : cb->getBattle(battleID)->battleGetAllStacks(false))
 	{
 		if(stack->alive())

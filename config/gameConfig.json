@@ -613,6 +613,8 @@
 			"areaShotCanTargetEmptyHex" : false,
 			// Amount of first rounds since battle start which disallow fleeing/surrendering as attacker after casting spell - part of established H3 PvP standard rules, HotA default is 1
 			"noSpellHitAndRunRounds" : 0,
+			// If battle lasts this many rounds, AI will attempt to retreat to avoid endless battles. 0 or negative value disables this behavior
+			"aiRetreatRoundLimit" : 1000,
 			
 			// Positions of units on start of the combat
 			// If battle does not defines specific configuration, 'default' configuration will be used
