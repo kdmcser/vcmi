@@ -1034,8 +1034,28 @@ bool AIGateway::moveHeroToTile(const int3 dst, const HeroPtr & heroPtr)
 {
 	if(heroPtr->isGarrisoned() && heroPtr->getVisitedTown())
 	{
-		cc->swapGarrisonHero(heroPtr->getVisitedTown());
-		moveCreaturesToHero(heroPtr->getVisitedTown());
+		const CGTownInstance * town = heroPtr->getVisitedTown();
+
+		waitTillFree();
+
+		if(!town->getVisitingHero() && cc->getHeroCount(playerID, false) >= cc->getSettings().getInteger(EGameSettings::HEROES_PER_PLAYER_ON_MAP_CAP))
+			throw cannotFulfillGoalException("Hero can not leave garrison, wandering heroes limit is reached!");
+
+		cc->swapGarrisonHero(town);
+
+		for(int i = 0; i < 200 && heroPtr.isVerified() && heroPtr->isGarrisoned(); ++i)
+		{
+			{
+				auto unlock = vstd::makeUnlockSharedGuard(CGameState::mutex);
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			}
+			nullkiller->makingTurnInterruption.interruptionPoint();
+		}
+
+		if(!heroPtr.isVerified() || heroPtr->isGarrisoned())
+			throw cannotFulfillGoalException("Hero failed to leave garrison");
+
+		moveCreaturesToHero(town);
 	}
 
 	//TODO: consider if blockVisit objects change something in our checks: AIUtility::isBlockVisitObj()
@@ -1060,6 +1080,7 @@ bool AIGateway::moveHeroToTile(const int3 dst, const HeroPtr & heroPtr)
 	{
 		//FIXME: this assertion fails also if AI moves onto defeated guarded object
 		//assert(cb->getVisitableObjs(dst).size() > 1); //there's no point in revisiting tile where there is no visitable object
+		waitTillFree();
 		cc->moveHero(*heroPtr, heroPtr->convertFromVisitablePos(dst), false);
 		afterMovementCheck(); // TODO: is it feasible to hero get killed there if game work properly?
 		// If revisiting, teleport probing is never done, and so the entries into the list would remain unused and uncleared
