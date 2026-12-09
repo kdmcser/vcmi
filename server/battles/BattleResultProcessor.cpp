@@ -164,9 +164,7 @@ void CasualtiesAfterBattle::updateArmy(CGameHandler *gh)
 		}
 		else
 		{
-			//even if it will be possible to summon anything permanently it should be checked for free slot
-			//necromancy is handled separately
-			gh->complain("No free slot to put summoned creature");
+			logGlobal->warn("No free slot to put permanently summoned %d x %s, discarding", summoned_iter.second, summoned_iter.first.toCreature()->getNamePluralTranslated());
 		}
 	}
 	for (auto al : removedWarMachines)
