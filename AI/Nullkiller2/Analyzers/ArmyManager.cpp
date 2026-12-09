@@ -265,8 +265,8 @@ std::vector<SlotInfo> ArmyManager::getBestArmy(const IBonusBearer * armyCarrier,
 		{
 			if (resultingArmy.size() == 1)
 				logAi->warn("ArmyManager::getBestArmy Unexpected resulting army size!");
-
-			resultingArmy.erase(weakest);
+			else
+				resultingArmy.erase(weakest);
 		}
 		else
 		{
