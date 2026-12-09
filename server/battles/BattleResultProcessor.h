@@ -31,6 +31,7 @@ struct CasualtiesAfterBattle
 	using TStackAndItsNewCount = std::pair<StackLocation, int>;
 	using TSummoned = std::map<CreatureID, TQuantity>;
 	const CArmedInstance * army;
+	PlayerColor armyOwner;
 	std::vector<TStackAndItsNewCount> newStackCounts;
 	std::vector<ArtifactLocation> removedWarMachines;
 	TSummoned summoned;

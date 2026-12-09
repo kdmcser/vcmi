@@ -39,11 +39,12 @@ BattleResultProcessor::BattleResultProcessor(CGameHandler * gameHandler)
 }
 
 CasualtiesAfterBattle::CasualtiesAfterBattle(const CBattleInfoCallback & battle, BattleSide sideInBattle):
-	army(battle.battleGetArmyObject(sideInBattle))
+	army(battle.battleGetArmyObject(sideInBattle)),
+	armyOwner(battle.sideToPlayer(sideInBattle))
 {
 	heroWithDeadCommander = ObjectInstanceID();
 
-	PlayerColor color = battle.sideToPlayer(sideInBattle);
+	PlayerColor color = armyOwner;
 
 	auto allStacks = battle.battleGetStacksIf([color](const CStack * stack){
 
@@ -164,7 +165,10 @@ void CasualtiesAfterBattle::updateArmy(CGameHandler *gh)
 		}
 		else
 		{
-			logGlobal->warn("No free slot to put permanently summoned %d x %s, discarding", summoned_iter.second, summoned_iter.first.toCreature()->getNamePluralTranslated());
+			if (armyOwner.isValidPlayer() && gh->gameInfo().getPlayerState(armyOwner)->isHuman())
+				gh->complain("No free slot to put summoned creature");
+			else
+				logGlobal->warn("No free slot to put permanently summoned %d x %s, discarding", summoned_iter.second, summoned_iter.first.toCreature()->getNamePluralTranslated());
 		}
 	}
 	for (auto al : removedWarMachines)
