@@ -29,8 +29,6 @@ class DLL_LINKAGE CArmedInstance: public CGObjectInstance, public CBonusSystemNo
 private:
 	BonusValueCache nonEvilAlignmentMix;
 
-	void attachUnitsToArmy();
-
 protected:
 	virtual CBonusSystemNode & whereShouldBeAttached(CGameState & gs);
 	virtual CBonusSystemNode & whatShouldBeAttached();
@@ -58,6 +56,9 @@ public:
 	void attachToBonusSystem(CGameState & gs) override;
 	void detachFromBonusSystem(CGameState & gs) override;
 	void restoreBonusSystem(CGameState & gs) override;
+
+	/// Links units to this army, for armies that were deserialized outside of game state loading
+	void attachUnitsToArmy();
 	//////////////////////////////////////////////////////////////////////////
 
 	CArmedInstance(IGameInfoCallback * cb);
