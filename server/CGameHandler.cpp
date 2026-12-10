@@ -4265,20 +4265,30 @@ bool CGameHandler::giveHeroNewArtifact(
 	na.spellId = spellId;
 	na.pos = pos;
 
+	auto cannotPutArtifact = [this, h, artType]() -> bool
+	{
+		if(h->tempOwner.isValidPlayer() && gameInfo().getPlayerState(h->tempOwner)->isHuman())
+			complain("Cannot put artifact in that slot!");
+		else
+			logGlobal->warn("Cannot put artifact %s to hero %s, no suitable slot, discarding", artType->getJsonKey(), h->getNameTranslated());
+		return false;
+	};
+
 	if(pos == ArtifactPosition::FIRST_AVAILABLE)
 	{
 		na.pos = ArtifactUtils::getArtAnyPosition(h, artType->getId());
 		if(!artType->canBePutAt(h, na.pos))
-			COMPLAIN_RET("Cannot put artifact in that slot!");
+			return cannotPutArtifact();
 	}
 	else if(ArtifactUtils::isSlotBackpack(pos))
 	{
 		if(!artType->canBePutAt(h, ArtifactUtils::getArtBackpackPosition(h, artType->getId())))
-			COMPLAIN_RET("Cannot put artifact in that slot!");
+			return cannotPutArtifact();
 	}
 	else
 	{
-		COMPLAIN_RET_FALSE_IF(!artType->canBePutAt(h, pos, false), "Cannot put artifact in that slot!");
+		if(!artType->canBePutAt(h, pos, false))
+			return cannotPutArtifact();
 	}
 	sendAndApply(na);
 	return true;
