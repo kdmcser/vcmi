@@ -169,6 +169,7 @@ public:
 	bool makePossibleUpgrades(const CArmedInstance * obj);
 
 	bool moveHeroToTile(int3 dst, const HeroPtr & heroPtr);
+	void moveVisitingHeroToGarrison(const CGTownInstance * town);
 	void buildStructure(const CGTownInstance * t, BuildingID building);
 
 	void lostHero(const HeroPtr & heroPtr) const; //should remove all references to hero (assigned tasks and so on)

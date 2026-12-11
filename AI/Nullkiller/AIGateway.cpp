@@ -802,7 +802,17 @@ void AIGateway::showMapObjectSelectDialog(QueryID askID, const Component & icon,
 {
 	NET_EVENT_HANDLER;
 	status.addQuery(askID, "Map object select query");
-	executeActionAsync("showMapObjectSelectDialog", [this, askID](){ answerQuery(askID, selectedObject.getNum()); });
+	executeActionAsync("showMapObjectSelectDialog", [this, askID, objects]()
+	{
+		// selectedObject is only set by our own town portal cast; a dialog opened by a map object
+		// is cancelled instead of answered with a town that was not offered
+		if(vstd::contains(objects, selectedObject))
+			cb->sendQueryReply(selectedObject.getNum(), askID);
+		else
+			cb->sendQueryReply(std::nullopt, askID);
+
+		selectedObject = ObjectInstanceID();
+	});
 }
 
 bool AIGateway::makePossibleUpgrades(const CArmedInstance * obj)
@@ -1280,6 +1290,23 @@ void AIGateway::addVisitableObj(const CGObjectInstance * obj)
 	if(obj->ID == Obj::HERO && cb->getPlayerRelations(obj->tempOwner, playerID) == PlayerRelations::ENEMIES)
 	{
 		nullkiller->dangerHitMap->resetHitmap();
+	}
+}
+
+void AIGateway::moveVisitingHeroToGarrison(const CGTownInstance * town)
+{
+	waitTillFree();
+
+	cb->swapGarrisonHero(town);
+
+	// swapGarrisonHero only sends a request; wait until the town state is updated
+	for(int i = 0; i < 200 && town->getVisitingHero(); ++i)
+	{
+		{
+			auto unlock = vstd::makeUnlockSharedGuard(CGameState::mutex);
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+		nullkiller->makingTurnInterrupption.interruptionPoint();
 	}
 }
 

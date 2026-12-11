@@ -49,7 +49,7 @@ void AdventureSpellCast::accept(AIGateway * aiGw)
 
 		if(town->getVisitingHero() && town->tempOwner == aiGw->playerID && !town->getUpperArmy()->stacksCount())
 		{
-			aiGw->cc->swapGarrisonHero(town);
+			aiGw->moveVisitingHeroToGarrison(town);
 		}
 
 		if(town->getVisitingHero())
