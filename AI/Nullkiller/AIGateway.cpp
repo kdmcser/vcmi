@@ -920,6 +920,9 @@ void AIGateway::performObjectInteraction(const CGObjectInstance * obj, HeroPtr h
 		{
 			makePossibleUpgrades(h.get());
 
+			// must be done before aiStateMutex is taken: answering a query may require that mutex
+			waitTillFree(); //army rearrangement may be rejected while a query of this player is still unanswered
+
 			std::unique_lock lockGuard(nullkiller->aiStateMutex);
 
 			if(!h->getVisitedTown()->getGarrisonHero() || !nullkiller->isHeroLocked(h->getVisitedTown()->getGarrisonHero()))
@@ -1312,6 +1315,10 @@ void AIGateway::moveVisitingHeroToGarrison(const CGTownInstance * town)
 
 bool AIGateway::moveHeroToTile(int3 dst, HeroPtr h)
 {
+	// a reply sent earlier, e.g. to a level-up, may open another question on the server,
+	// which would reject the movement
+	waitTillFree();
+
 	if(h->isGarrisoned() && h->getVisitedTown())
 	{
 		const CGTownInstance * town = h->getVisitedTown();
@@ -1646,6 +1653,8 @@ void AIGateway::endTurn()
 
 void AIGateway::buildArmyIn(const CGTownInstance * t)
 {
+	waitTillFree(); //recruitment and army rearrangement may be rejected while a query of this player is still unanswered
+
 	makePossibleUpgrades(t->getVisitingHero());
 	makePossibleUpgrades(t);
 	recruitCreatures(t, t->getUpperArmy());

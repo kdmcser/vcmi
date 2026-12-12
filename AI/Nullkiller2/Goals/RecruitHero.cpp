@@ -59,6 +59,8 @@ void RecruitHero::accept(AIGateway * aiGw)
 
 	if(t->getVisitingHero())
 	{
+		// The server rejects packs of a player with unanswered queries (e.g. hero level-up dialog)
+		aiGw->waitTillFree();
 		aiGw->cc->swapGarrisonHero(t);
 	}
 

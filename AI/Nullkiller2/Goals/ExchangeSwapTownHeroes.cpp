@@ -65,6 +65,8 @@ void ExchangeSwapTownHeroes::accept(AIGateway * aiGw)
 		if(!currentGarrisonHero)
 			throw cannotFulfillGoalException("Invalid configuration. There is no hero in town garrison.");
 		
+		// The server rejects packs of a player with unanswered queries (e.g. hero level-up dialog)
+		aiGw->waitTillFree();
 		aiGw->cc->swapGarrisonHero(town);
 
 		if(currentGarrisonHero != town->getVisitingHero())
@@ -81,7 +83,10 @@ void ExchangeSwapTownHeroes::accept(AIGateway * aiGw)
 	}
 
 	if(town->getVisitingHero() && town->getVisitingHero() != getGarrisonHero())
+	{
+		aiGw->waitTillFree();
 		aiGw->cc->swapGarrisonHero(town);
+	}
 
 	aiGw->makePossibleUpgrades(town);
 	aiGw->moveHeroToTile(town->visitablePos(), HeroPtr(getGarrisonHero(), aiGw->cc.get()));
@@ -99,6 +104,7 @@ void ExchangeSwapTownHeroes::accept(AIGateway * aiGw)
 		}
 	}
 	
+	aiGw->waitTillFree();
 	aiGw->cc->swapGarrisonHero(town);
 
 	if(lockingReason != HeroLockedReason::NOT_LOCKED)

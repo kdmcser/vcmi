@@ -57,7 +57,11 @@ void AdventureSpellCast::accept(AIGateway * ai)
 	}
 
 	if (hero->isGarrisoned())
+	{
+		// The server rejects packs of a player with unanswered queries (e.g. hero level-up dialog)
+		ai->waitTillFree();
 		ai->myCb->swapGarrisonHero(hero->getVisitedTown());
+	}
 
 	auto wait = cb->waitTillRealize;
 
