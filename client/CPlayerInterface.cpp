@@ -461,7 +461,7 @@ void CPlayerInterface::heroCreated(const CGHeroInstance * hero)
 }
 void CPlayerInterface::openTownWindow(const CGTownInstance * town)
 {
-	if(castleInt)
+	if(castleInt && ENGINE->windows().isTopWindow(castleInt))
 		castleInt->close();
 	castleInt = nullptr;
 
