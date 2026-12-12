@@ -346,8 +346,30 @@ MoveTarget BattleExchangeEvaluator::findMoveTowardsUnreachable(
 	auto dists = getReachabilityWithEnemyBypass(activeStack, damageCache, hb);
 	auto flying = activeStack->hasBonusOfType(BonusType::FLYING);
 
+	// evaluating every unreachable enemy is very expensive in large battles (e.g. hundreds of summoned stacks),
+	// so only the nearest ones are analyzed
+	constexpr size_t MAX_UNREACHABLE_ENEMIES_TO_CHECK = 15;
+
+	std::vector<std::pair<uint32_t, const battle::Unit *>> nearestEnemies;
+	nearestEnemies.reserve(targets.unreachableEnemies.size());
 	for(const battle::Unit * enemy : targets.unreachableEnemies)
+		nearestEnemies.emplace_back(dists.distToNearestNeighbour(activeStack, enemy), enemy);
+
+	if(nearestEnemies.size() > MAX_UNREACHABLE_ENEMIES_TO_CHECK)
 	{
+		std::nth_element(nearestEnemies.begin(), nearestEnemies.begin() + MAX_UNREACHABLE_ENEMIES_TO_CHECK, nearestEnemies.end());
+		nearestEnemies.resize(MAX_UNREACHABLE_ENEMIES_TO_CHECK);
+	}
+	std::sort(nearestEnemies.begin(), nearestEnemies.end(),
+		[](const std::pair<uint32_t, const battle::Unit *> & lhs, const std::pair<uint32_t, const battle::Unit *> & rhs)
+		{
+			return lhs.first < rhs.first;
+		});
+
+	for(const auto & nearestEnemy : nearestEnemies)
+	{
+		const battle::Unit * enemy = nearestEnemy.second;
+
 		logAi->trace(
 			"Checking movement towards %d of %s",
 			enemy->getCount(),
