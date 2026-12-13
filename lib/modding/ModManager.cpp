@@ -89,7 +89,17 @@ uint32_t ModsState::computeChecksum(const TModID & modName) const
 
 	for (const ResourcePath & file : files)
 	{
-		ui32 fileChecksum = filesystem->load(file)->calculateCRC32();
+		ui32 fileChecksum = 0;
+		try
+		{
+			fileChecksum = filesystem->load(file)->calculateCRC32();
+		}
+		catch (const std::exception & e)
+		{
+			// Checksumming is best-effort: failing to read a single file (e.g. an encrypted entry that
+			// cannot be opened) should not fail the whole loading process, so just count it as 0
+			logGlobal->error("Failed to checksum '%s': %s", file.getName(), e.what());
+		}
 		modChecksum.process_bytes(static_cast<const void *>(&fileChecksum), sizeof(fileChecksum));
 	}
 	return modChecksum.checksum();
@@ -188,6 +198,7 @@ void ModsPresetState::createInitialPreset()
 {
 	// TODO: scan mods directory for all its content? Probably unnecessary since this looks like new install, but who knows?
 	modConfig["presets"]["default"]["mods"].Vector().emplace_back("vcmi");
+	modConfig["presets"]["default"]["mods"].Vector().emplace_back("h3e-main-menu");
 }
 
 void ModsPresetState::importInitialPreset()
@@ -352,7 +363,10 @@ void ModsPresetState::saveConfigurationState() const
 void ModsPresetState::createNewPreset(const std::string & presetName)
 {
 	if (modConfig["presets"][presetName].isNull())
+	{
 		modConfig["presets"][presetName]["mods"].Vector().emplace_back("vcmi");
+		modConfig["presets"][presetName]["mods"].Vector().emplace_back("h3e-main-menu");
+	}
 }
 
 void ModsPresetState::deletePreset(const std::string & presetName)

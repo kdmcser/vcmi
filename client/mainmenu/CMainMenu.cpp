@@ -14,6 +14,7 @@
 #include "CCampaignScreen.h"
 #include "CHighScoreScreen.h"
 #include "CreditsScreen.h"
+#include "CImageMd5Calculator.h"
 
 #include "../lobby/CBonusSelection.h"
 #include "../lobby/CSelectionBase.h"
@@ -63,6 +64,8 @@
 #include "../../lib/json/JsonUtils.h"
 
 #include <boost/lexical_cast.hpp>
+#include <SDL_main.h>
+#include <SDL.h>
 
 ISelectionScreenInfo * SEL = nullptr;
 
@@ -73,11 +76,17 @@ CMenuScreen::CMenuScreen(const JsonNode & configNode)
 	addUsedEvents(KEYBOARD);
 
 	const auto& bgConfig = config["background"];
-	if (bgConfig.isVector())
-		background = std::make_shared<CPicture>(ImagePath::fromJson(*RandomGeneratorUtil::nextItem(bgConfig.Vector(), CRandomGenerator::getDefault())));
+	ImagePath imagePath;
 
-	if (bgConfig.isString())
-		background = std::make_shared<CPicture>(ImagePath::fromJson(bgConfig));
+	if(bgConfig.isVector())
+		imagePath = ImagePath::fromJson(*RandomGeneratorUtil::nextItem(bgConfig.Vector(), CRandomGenerator::getDefault()));
+
+	if(bgConfig.isString())
+		imagePath = ImagePath::fromJson(bgConfig);
+	CImageMd5Calculator imageMd5Handler;
+	std::string bacogroudMd5 = imageMd5Handler.calculate(imagePath);
+
+	background = std::make_shared<CPicture>(imagePath);
 
 	if(config["scalable"].Bool())
 		background->scaleTo(ENGINE->screenDimensions());
@@ -86,9 +95,25 @@ CMenuScreen::CMenuScreen(const JsonNode & configNode)
 
 	for (const JsonNode& node : config["images"].Vector())
 	{
-		auto image = std::make_shared<CPicture>(ImagePath::fromJson(*RandomGeneratorUtil::nextItem(node["name"].Vector(), CRandomGenerator::getDefault())), adjustNegativeCoordinate(node["x"].Integer(), node["y"].Integer()));
+		imagePath = ImagePath::fromJson(*RandomGeneratorUtil::nextItem(node["name"].Vector(), CRandomGenerator::getDefault()));
+		auto image = std::make_shared<CPicture>(imagePath, adjustNegativeCoordinate(node["x"].Integer(), node["y"].Integer()));
 		images.push_back(image);
 	}
+	bool imageIsValid = checkImagesChanged(config);
+	bool containsVideo = !config["video"].isNull();
+	bool buttonChanged = checkButtonsChanged(config);
+	if(bacogroudMd5 != "5d9a0be0be43e69854974b7bdf759c6a" || !imageIsValid || containsVideo || buttonChanged)
+	{
+		std::string language = settings["general"]["language"].String();
+		std::string messageTitle = language == "chinese" ? "严重错误!" : "Fatal error!";
+		std::string messageToShowENG = "In Heroes3 Enhancement VCMI Edition, modifying the main menu is not allowed. Please disable all other main menu mods and ensure that the Heroes3 Enhancement VCMI High-res Menu Mod is enabled.";
+		std::string messageToShowCHS = "英雄无敌3增强版：微曦沐霭禁止修改主菜单！\n请禁用其他主菜单Mod并确保英雄无敌3增强版：微曦沐霭高清菜单Mod已启用！";
+		std::string messageToShow = language == "chinese" ? messageToShowCHS : messageToShowENG;
+		logGlobal->error(messageToShowENG);
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, messageTitle.c_str(), messageToShow.c_str(), nullptr);
+		exit(1);
+	}
+
 
 	if(!config["video"].isNull())
 	{
@@ -106,6 +131,85 @@ CMenuScreen::CMenuScreen(const JsonNode & configNode)
 	if(config["video"].isNull())
 		tabs->setRedrawParent(true);
 
+}
+
+bool CMenuScreen::checkImagesChanged(const JsonNode & config)
+{
+	const JsonVector & imageVector = config["images"].Vector();
+	size_t imageSize = imageVector.size();
+	if(imageSize != 2)
+		return false;
+	std::set<std::string> expectedTextMd5 = {
+		"79fadbcfa3fad9d4361de8969d11789c",
+		"b17e844ec3697ee0e1ae6de73b4842b3",
+		"d575536d25fc414a7eb968d92e407d48",
+		"9a4b4f28545e9b1f6f8dcdc75771eabd"
+	};
+	if(!checkImageChanged(imageVector[0], expectedTextMd5, 20, -40))
+		return false;
+
+	std::set<std::string> expectedLogoMd5 = {
+		"16f9a3eea080b148783f923e2e15af4a",
+		"4beaa3c4dc1348f888be1f87c35716ce",
+		"071bb146e474ef37d3adf4ea7cce8e71",
+		"221e1e2238a9c8bd6141e3385b37a0b6"
+	};
+	if(!checkImageChanged(imageVector[1], expectedLogoMd5, 20, 20))
+		return false;
+	return true;
+}
+
+bool CMenuScreen::checkImageChanged(const JsonNode & config, const std::set<std::string> & expectedMd5, int expectedX, int expectedY )
+{
+	ImagePath imagePath = ImagePath::fromJson(*RandomGeneratorUtil::nextItem(config["name"].Vector(), CRandomGenerator::getDefault()));
+	CImageMd5Calculator imageMd5Handler;
+	std::string imageMd5 = imageMd5Handler.calculate(imagePath, true);
+	if(expectedMd5.find(imageMd5) == expectedMd5.end())
+		return false;
+	if(config["x"].Integer() != expectedX)
+		return false;
+	if(config["y"].Integer() != expectedY)
+		return false;
+	return true;
+}
+
+bool CMenuScreen::checkButtonsChanged(const JsonNode & config)
+{
+	std::vector<JsonNode> buttons;
+	for(const JsonNode & node : config["items"].Vector())
+		if (node["name"].String() == "main")
+			buttons = node["buttons"].Vector();
+	if(buttons.size() != 5)
+		return true;
+
+	std::string expectedMd5[] = {
+		"89fa93ede4da003af0400dbcc2cd206e",
+		"ab0ae37e13d87c3727953c268a0e0b46",
+		"909b002c146bb026cd4860a122369c04",
+		"9566e1917471de4256d81120863fcf44",
+		"86093c85ad1711d94908db206b2a2cfa"
+	};
+
+	Point exceptedCoords[] = {
+		{-200, 0  },
+        {-200, 120},
+        {-200, 240},
+        {-200, 360},
+        {-200, 480}
+	};
+
+	CImageMd5Calculator imageMd5Handler;
+	for(size_t i = 0l; i < buttons.size(); i++)
+	{
+		auto &button = buttons[i];
+		if(button["x"].Integer() != exceptedCoords[i].x || button["y"].Integer() != exceptedCoords[i].y)
+			return true;
+		AnimationPath path = AnimationPath::fromJson(button["name"]);
+		std::string buttonMd5 = imageMd5Handler.calculate(path);
+		if(buttonMd5 != expectedMd5[i])
+			return true;
+	}
+	return false;
 }
 
 std::shared_ptr<CIntObject> CMenuScreen::createTab(size_t index)
