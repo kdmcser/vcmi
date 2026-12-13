@@ -45,6 +45,9 @@ void AdventureSpellCast::accept(AIGateway * aiGw)
 
 	if(town && townPortalEffect)
 	{
+		if(hero->visitablePos() == town->visitablePos())
+			throw goalFulfilledException(sptr(*this));
+
 		aiGw->selectedObject = town->id;
 
 		if(town->getVisitingHero() && town->tempOwner == aiGw->playerID && !town->getUpperArmy()->stacksCount())

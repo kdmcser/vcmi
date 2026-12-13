@@ -1095,12 +1095,14 @@ struct TownPortalFinder
 
 	CGPathNode * getBestInitialNodeForTownPortal(const CGTownInstance * targetTown)
 	{
+		const auto targetPos = targetTown->visitablePos();
 		for(CGPathNode * node : initialNodes)
 		{
 			auto aiNode = nodeStorage->getAINode(node);
 
 			if(aiNode->actor->baseActor != actor
 				|| node->layer != EPathfindingLayer::LAND
+				|| node->coord == targetPos
 				|| node->moveRemains < movementNeeded)
 			{
 				continue;
