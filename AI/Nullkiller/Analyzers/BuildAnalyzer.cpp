@@ -265,6 +265,10 @@ BuildingInfo BuildAnalyzer::getBuildingOrPrerequisite(
 				return town->hasBuilt(id);
 			});
 
+			// An unmet exclusion can leave no prerequisite to build.
+			if(missingBuildings.empty())
+				return info;
+
 			auto otherDwelling = [](const BuildingID & id) -> bool
 			{
 				return id.isDwelling();
