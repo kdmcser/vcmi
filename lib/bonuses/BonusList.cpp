@@ -28,23 +28,24 @@ void BonusList::stackBonuses()
 #undef COMPARE_ATT
 		return std::abs(b1->val) > std::abs(b2->val);
 	});
-	// remove non-stacking
-	size_t next = 1;
+	// Equal sort keys can leave repeated bonus objects separated by other entries.
+	std::unordered_set<const Bonus *> seen;
+	size_t next = 0;
 	while(next < bonuses.size())
 	{
 		bool remove = false;
-		std::shared_ptr<Bonus> last = bonuses[next-1];
-		std::shared_ptr<Bonus> current = bonuses[next];
+		const auto & current = bonuses[next];
 
 		if(current->stacking.empty())
-			remove = current == last;
-		else if(current->stacking == "ALWAYS")
-			remove = false;
-		else
+			remove = !seen.insert(current.get()).second;
+		else if(next > 0 && current->stacking != "ALWAYS")
+		{
+			const auto & last = bonuses[next - 1];
 			remove = current->stacking == last->stacking
 				&& current->type == last->type
 				&& current->subtype == last->subtype
 				&& current->valType == last->valType;
+		}
 
 		if(remove)
 			bonuses.erase(bonuses.begin() + next);
