@@ -117,7 +117,7 @@ void BattleTestFixture::TearDown()
 	TinyMapGameTest::TearDown();
 }
 
-Services * BattleTestFixture::gameServices()
+const Services * BattleTestFixture::gameServices()
 {
 	return LIBRARY;
 }
@@ -211,14 +211,14 @@ void BattleTestFixture::beginCombat()
 {
 	// Test-added units bypass layout processing and require explicit BATTLE_SETUP dispatch.
 	for(const auto & unit : battle()->stacks)
-		gameHandler->battles->processBattleEventTriggers(*battle(), CombatEventType::BATTLE_SETUP, unit.get(), nullptr);
+		gameHandler->battles->processBattleEventTriggers(*battle(), BattleEventType::BATTLE_SETUP, unit.get(), nullptr);
 
 	// ending the tactics phase is what fires the battle-start triggers, so the battle is put back
 	// into one for as long as it takes to end it
 	battle()->tacticDistance = 1;
 	battle()->tacticsSide = BattleSide::ATTACKER;
 
-	ASSERT_TRUE(act(BattleAction::makeEndOFTacticPhase(BattleSide::ATTACKER)));
+	ASSERT_TRUE(act(BattleAction::makeEndTacticsPhase(BattleSide::ATTACKER)));
 	ASSERT_EQ(battle()->tacticDistance, 0);
 }
 
@@ -279,13 +279,14 @@ bool BattleTestFixture::castAsHero(const CGHeroInstance * hero, const SpellID & 
 {
 	const BattleSide side = hero == attackerSideHero ? BattleSide::ATTACKER : BattleSide::DEFENDER;
 
-	// Hero spell actions require an active allied unit.
+	// Hero spell actions require an active unit controlled by the hero's player.
+	const PlayerColor player = battle()->sideToPlayer(side);
 	const auto * active = battle()->battleActiveUnit();
-	if(!active || active->unitSide() != side || !active->alive())
+	if(!active || battle()->battleGetOwner(active) != player || !active->alive())
 	{
 		for(const auto & unit : battle()->stacks)
 		{
-			if(unit->unitSide() == side && unit->alive())
+			if(battle()->battleGetOwner(unit.get()) == player && unit->alive())
 			{
 				battle()->activeStack = unit->unitId();
 				break;
@@ -293,7 +294,7 @@ bool BattleTestFixture::castAsHero(const CGHeroInstance * hero, const SpellID & 
 		}
 	}
 
-	return act(BattleAction::makeHeroSpellcast(side, target, spellID));
+	return act(BattleAction::makeHeroSpell(side, target, spellID));
 }
 
 bool BattleTestFixture::castAsHero(const CGHeroInstance * hero, const SpellID & spellID, const CStack * target)
@@ -308,16 +309,20 @@ bool BattleTestFixture::attack(const CStack * attacker, const BattleHex & target
 
 bool BattleTestFixture::attackFrom(const CStack * attacker, const BattleHex & targetHex, const BattleHex & fromHex)
 {
-	return act(BattleAction::makeMeleeAttack(attacker, targetHex, fromHex));
+	const auto attack = BattleActionType::buildAutomaticAttack(*battle(), *attacker, targetHex, fromHex);
+	return act(attack.value_or(BattleAction::makeMeleeAttack(attacker, targetHex, fromHex)));
 }
 
 bool BattleTestFixture::act(const BattleAction & action)
 {
 	// hero actions name no stack; a hero spell still needs a unit of the hero's side to be active
-	if(battle()->battleGetStackByID(action.stackNumber, false) != nullptr)
+	const auto * stack = battle()->battleGetStackByID(action.stackNumber, false);
+	if(stack != nullptr)
 		battle()->activeStack = action.stackNumber;
 
-	return gameHandler->battles->makePlayerBattleAction(BattleID(0), battle()->sideToPlayer(action.side), action);
+	// a hypnotized unit is controlled by the player of the other side
+	const PlayerColor player = stack ? battle()->battleGetOwner(stack) : battle()->sideToPlayer(action.side);
+	return gameHandler->battles->makePlayerBattleAction(BattleID(0), player, action);
 }
 
 std::vector<ActionOption> BattleTestFixture::optionsOf(const CStack * unit) const
@@ -329,7 +334,7 @@ std::vector<ActionOption> BattleTestFixture::optionsOf(const CStack * unit) cons
 	return options;
 }
 
-ActionOption BattleTestFixture::optionOf(const CStack * unit, EActionType actionType) const
+ActionOption BattleTestFixture::optionOf(const CStack * unit, BattleActionID actionType) const
 {
 	for(const auto & option : optionsOf(unit))
 		if(option.type == BattleActionType::find(actionType))
@@ -349,7 +354,7 @@ ActionPreview BattleTestFixture::preview(const ActionOption & option, const Acti
 	return option.type->preview(*gameState(), *battle(), option, context);
 }
 
-ActionPreview BattleTestFixture::previewOf(const CStack * unit, EActionType actionType, const BattleHex & hex) const
+ActionPreview BattleTestFixture::previewOf(const CStack * unit, BattleActionID actionType, const BattleHex & hex) const
 {
 	return preview(optionOf(unit, actionType), {unit, hex});
 }
@@ -501,7 +506,7 @@ bool BattleTestFixture::castAsUnit(const CStack * caster, const SpellID & spellI
 	if(targetHex.isValid())
 		target.emplace_back(targetHex);
 
-	return act(BattleAction::makeCreatureSpellcast(caster, target, spellID));
+	return act(BattleAction::makeUnitSpell(caster, target, spellID));
 }
 
 void BattleTestFixture::endRound()
@@ -527,6 +532,11 @@ void BattleTestFixture::blockRetaliation(CStack * stack)
 void BattleTestFixture::forceMaximumDamage(CStack * stack)
 {
 	stack->addNewBonus(std::make_shared<Bonus>(BonusDuration::PERMANENT, BonusType::ALWAYS_MAXIMUM_DAMAGE, BonusSource::OTHER, 0, BonusSourceID()));
+}
+
+void BattleTestFixture::hypnotize(CStack * stack)
+{
+	stack->addNewBonus(std::make_shared<Bonus>(BonusDuration::PERMANENT, BonusType::HYPNOTIZED, BonusSource::OTHER, 0, BonusSourceID()));
 }
 
 static std::optional<si32> identifierByName(const std::string & category, const std::string & name)

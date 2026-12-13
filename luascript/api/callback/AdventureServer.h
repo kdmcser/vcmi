@@ -48,7 +48,7 @@ public:
 	static void finishQuestOrRemoveObject(IGameEventCallback & object, const CGObjectInstance & target);
 	static void markQuestProposed(IGameEventCallback & object, const CGObjectInstance & target, PlayerColor player);
 	static void addToQuestLog(IGameEventCallback & object, const CGObjectInstance & target, PlayerColor player);
-	static void setQuestHintText(IGameEventCallback & object, const CGObjectInstance & target, const LuaMetaString & text);
+	static void setQuestHint(IGameEventCallback & object, const CGObjectInstance & target, const LuaMetaString & text, const std::optional<std::vector<LuaComponent>> & components);
 	static void disablePlayerEvent(IGameEventCallback & object, const std::string & handler);
 	static void disableTownEvent(IGameEventCallback & object, const CGTownInstance & town, const std::string & handler);
 	static int random(IGameEventCallback & object, int lower, int upper);
@@ -81,7 +81,10 @@ public:
 
 	static void spawnDialog(IGameEventCallback & object, PlayerColor player, const LuaMetaString & text,
 		int mode, const std::optional<std::vector<LuaComponent>> & components);
-	static void spawnCombat(IGameEventCallback & object, const CGObjectInstance & host, const CGHeroInstance & hero, const JsonNode & army);
+	static void spawnBattle(IGameEventCallback & object, const CGObjectInstance & host, const CGHeroInstance & hero, const JsonNode & army);
+	static bool spawnCreatureGrant(IGameEventCallback & object, const CGObjectInstance & host, const CGHeroInstance & hero, const Creature & creature, int count);
+	static bool spawnTownCreatureGrant(IGameEventCallback & object, const CGTownInstance & town, const CGHeroInstance & hero, const Creature & creature, int count);
+	static void discardArmy(IGameEventCallback & object, const CGObjectInstance & host);
 };
 
 }

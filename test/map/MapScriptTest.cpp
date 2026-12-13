@@ -19,6 +19,7 @@
 #include "../../lib/mapObjects/CGPandoraBox.h"
 #include "../../lib/mapObjects/CGTownInstance.h"
 #include "../../lib/mapObjects/Quest.h"
+#include "../../lib/mapObjects/army/CStackInstance.h"
 
 #include <vcmi/scripting/MapEventDispatcher.h>
 #include <vcmi/scripting/Service.h>
@@ -75,7 +76,7 @@ function Map:onVisit(game, server, object, hero)
 	server:showQuestion{
 		text = {append = {"question"}},
 		mode = 1,
-		images = {},
+		components = {},
 		onYes = function() server:giveResource(player, LIBRARY:getResourceByName("gold"), 100) end,
 		onNo  = function() server:giveResource(player, LIBRARY:getResourceByName("gold"), 5) end,
 	}
@@ -85,7 +86,7 @@ end
 return Map
 )lua";
 
-/// Handler that fights the visited pandora: startCombat replaces the box's garrison with 10 pikemen and
+/// Handler that fights the visited pandora: startBattle replaces the box's garrison with 10 pikemen and
 /// pauses; the post-combat resource grant must wait until the battle resolves.
 constexpr auto COMBAT_SCRIPT = R"lua(
 local Map = {}
@@ -100,7 +101,7 @@ end
 
 function Map:onVisit(game, server, object, hero)
 	local player = hero:getOwner()
-	server:startCombat(hero, {
+	server:startBattle(hero, {
 		{10, "core:pikeman"}, {0, ""}, {0, ""}, {0, ""}, {0, ""}, {0, ""}, {0, ""}
 	})
 	server:giveResource(player, LIBRARY:getResourceByName("gold"), 777) -- post-combat; must not run until the battle resolves
@@ -125,6 +126,17 @@ function Map:questEvents_7(game, server, object, hero)
 		server:addToQuestLog(object, player)
 		server:showMessage(player, {append = {"proposal"}}, {})
 	end
+end
+
+return Map
+)lua";
+
+/// questEvents handler that sets the hint of the quest together with an icon.
+constexpr auto SEER_HUT_HINT_SCRIPT = R"lua(
+local Map = {}
+
+function Map:questEvents_7(game, server, object, hero)
+	server:setQuestHint(object, {append = {"hint"}}, {{type = ENUM.ComponentType.artifact, subType = 7}})
 end
 
 return Map
@@ -175,6 +187,55 @@ end
 
 return Map
 )lua";
+
+/// Message components as written by the HotA converter, plus one with an invalid spell that must be rejected.
+constexpr auto COMPONENTS_SCRIPT = R"lua(
+local Map = {}
+
+function Map:validComponents(game, server, object, hero)
+	server:showMessage(hero:getOwner(), {append = {"valid"}}, {
+		{type = ENUM.ComponentType.resource, subType = 6, value = -200},
+		{type = ENUM.ComponentType.spellScroll, subType = 9},
+		{type = ENUM.ComponentType.building, subType = 9, faction = 0},
+	})
+end
+
+function Map:invalidComponent(game, server, object, hero)
+	server:showMessage(hero:getOwner(), {append = {"invalid"}}, {{type = ENUM.ComponentType.spell, subType = -1}})
+end
+
+return Map
+)lua";
+
+/// Grants 5 angels from an object visit and from a town event. The gold granted after them shows
+/// whether the script paused on a garrison window.
+constexpr auto GRANT_CREATURES_SCRIPT = R"lua(
+local Map = {}
+
+function Map:onVisit(game, server, object, hero)
+	server:grantCreatures(hero, LIBRARY:getCreatureByName("core:angel"), 5)
+	server:giveResource(hero:getOwner(), LIBRARY:getResourceByName("gold"), 777)
+end
+
+function Map:questEvents_7(game, server, object, hero)
+	server:grantCreatures(hero, LIBRARY:getCreatureByName("core:angel"), 5)
+	server:giveResource(hero:getOwner(), LIBRARY:getResourceByName("gold"), 777)
+end
+
+function Map:townEvent(game, server, town)
+	local hero = town:getVisitingHero() or town:getGarrisonHero()
+	if hero then server:grantCreatures(hero, LIBRARY:getCreatureByName("core:angel"), 5) end
+	server:giveResource(town:getOwner(), LIBRARY:getResourceByName("gold"), 777)
+end
+
+return Map
+)lua";
+
+/// Seven different creatures, so that no new creature fits into the army.
+const std::vector<std::pair<CreatureID, uint16_t>> FULL_ARMY = {
+	{CreatureID(0), 1}, {CreatureID(2), 1}, {CreatureID(4), 1}, {CreatureID(6), 1},
+	{CreatureID(8), 1}, {CreatureID(10), 1}, {CreatureID(14), 1}
+};
 
 /// townEvents handler that grows the tier-0 hire pool of the town it runs on.
 constexpr auto HIRE_SCRIPT = R"lua(
@@ -270,7 +331,7 @@ TEST_F(MapScriptTest, showQuestionPausesUntilAnswered)
 	EXPECT_EQ(gems(), baseGems + 1) << "the sibling after showQuestion must run after the answer";
 }
 
-TEST_F(MapScriptTest, startCombatReplacesGarrisonAndPauses)
+TEST_F(MapScriptTest, startBattleReplacesGarrisonAndPauses)
 {
 	auto builder = baseMap(EMapFormat::SOD, COMBAT_SCRIPT);
 	builder.pandora({10, 10, 0});
@@ -288,7 +349,7 @@ TEST_F(MapScriptTest, startCombatReplacesGarrisonAndPauses)
 	const int baseGold = gold();
 
 	auto handle = dispatcher->onObjectVisit(*gameEventCallback, "onVisit", pandora, hero);
-	ASSERT_TRUE(handle.has_value()) << "startCombat must pause the script";
+	ASSERT_TRUE(handle.has_value()) << "startBattle must pause the script";
 
 	// The event army replaced the (empty) garrison, and the post-combat grant has not run yet.
 	ASSERT_EQ(pandora->stacksCount(), 1) << "the event army must be placed into the pandora";
@@ -436,4 +497,213 @@ TEST_F(MapScriptTest, grantCreaturesToHireChangesTownPool)
 	dispatcher->onTownTurnStart(*gameEventCallback, "hire", town);
 
 	EXPECT_EQ(town->creatures[0].first, base + 7) << "grantCreaturesToHire adds to the town's tier-0 pool";
+}
+
+TEST_F(MapScriptTest, showMessageBuildsComponentsAndRejectsInvalidOnes)
+{
+	auto builder = baseMap(EMapFormat::SOD, COMPONENTS_SCRIPT);
+
+	startWithMap(builder);
+
+	auto * dispatcher = gameState()->getMapEventDispatcher();
+	CGHeroInstance * hero = findFirst<CGHeroInstance>();
+	ASSERT_NE(dispatcher, nullptr);
+	ASSERT_NE(hero, nullptr);
+
+	dispatcher->onObjectVisit(*gameEventCallback, "validComponents", hero, hero);
+	ASSERT_EQ(gameEventCallback->infoWindows.size(), 1u);
+	const auto & components = gameEventCallback->infoWindows[0].components;
+	ASSERT_EQ(components.size(), 3u);
+	EXPECT_EQ(components[0].type, ComponentType::RESOURCE);
+	EXPECT_EQ(components[0].subType.as<GameResID>(), GameResID::GOLD);
+	EXPECT_EQ(components[0].value, -200);
+	EXPECT_EQ(components[1].type, ComponentType::SPELL_SCROLL);
+	EXPECT_EQ(components[1].subType.as<SpellID>(), SpellID(9));
+	EXPECT_EQ(components[2].type, ComponentType::BUILDING);
+	EXPECT_EQ(components[2].subType.as<BuildingTypeUniqueID>(), BuildingTypeUniqueID(FactionID::CASTLE, BuildingID::CASTLE));
+
+	dispatcher->onObjectVisit(*gameEventCallback, "invalidComponent", hero, hero);
+	EXPECT_EQ(gameEventCallback->infoWindows.size(), 1u) << "a component no client can show must not be sent";
+}
+
+TEST_F(MapScriptTest, scriptedQuestHintCarriesComponentsToTheQuestLog)
+{
+	auto builder = baseMap(EMapFormat::HOTA, SEER_HUT_HINT_SCRIPT);
+	builder.seerHut({10, 10, 0}, TinyH3M::TinyH3MBuilder::missionScripted(7));
+
+	startWithMap(builder);
+
+	auto * dispatcher = gameState()->getMapEventDispatcher();
+	SeerHut * hut = findFirst<SeerHut>();
+	CGHeroInstance * hero = findFirst<CGHeroInstance>();
+	ASSERT_NE(dispatcher, nullptr);
+	ASSERT_NE(hut, nullptr);
+
+	dispatcher->onObjectVisit(*gameEventCallback, "questEvents_7", hut, hero);
+	ASSERT_EQ(gameEventCallback->questHintComponents.size(), 1u);
+	EXPECT_EQ(gameEventCallback->questHintComponents[0].type, ComponentType::ARTIFACT);
+	EXPECT_EQ(gameEventCallback->questHintComponents[0].subType.as<ArtifactID>(), ArtifactID(7));
+
+	// the quest log takes the icons of a scripted quest from its hint
+	hut->getQuest().scriptHintComponents = gameEventCallback->questHintComponents;
+	MetaString text;
+	std::vector<Component> components;
+	hut->getActiveQuest()->getVisitText(gameState().get(), text, components, true);
+	ASSERT_EQ(components.size(), 1u);
+	EXPECT_EQ(components[0].subType.as<ArtifactID>(), ArtifactID(7));
+}
+
+namespace
+{
+bool hasAngels(const CArmedInstance & army, TQuantity count)
+{
+	for(const auto & slot : army.Slots())
+		if(slot.second->getCreature()->getJsonKey() == "core:angel")
+			return slot.second->getCount() == count;
+	return false;
+}
+
+/// Moves the hero onto the entrance of the town; map tiles are not updated, so the hero can not move afterwards.
+void placeHeroInTown(CGHeroInstance & hero, CGTownInstance & town)
+{
+	hero.setAnchorPos(hero.convertFromVisitablePos(town.visitablePos()));
+}
+}
+
+TEST_F(MapScriptTest, grantCreaturesJoinsArmyWithRoom)
+{
+	auto builder = baseMap(EMapFormat::SOD, GRANT_CREATURES_SCRIPT);
+	builder.pandora({10, 10, 0});
+
+	startWithMap(builder);
+
+	auto * dispatcher = gameState()->getMapEventDispatcher();
+	CGPandoraBox * pandora = findFirst<CGPandoraBox>();
+	CGHeroInstance * hero = findFirst<CGHeroInstance>();
+	ASSERT_NE(dispatcher, nullptr);
+	ASSERT_NE(pandora, nullptr);
+	ASSERT_NE(hero, nullptr);
+
+	const int baseGold = gold();
+	auto handle = dispatcher->onObjectVisit(*gameEventCallback, "onVisit", pandora, hero);
+
+	EXPECT_FALSE(handle.has_value()) << "creatures that fit must not pause the script";
+	EXPECT_TRUE(hasAngels(*hero, 5));
+	EXPECT_TRUE(gameEventCallback->garrisonDialogs.empty());
+	EXPECT_EQ(gold(), baseGold + 777);
+}
+
+TEST_F(MapScriptTest, grantCreaturesToFullArmyWaitsInPandoraWhileGarrisonWindowIsOpen)
+{
+	auto builder = baseMap(EMapFormat::SOD, GRANT_CREATURES_SCRIPT);
+	builder.heroGarrison(FULL_ARMY);
+	builder.pandora({10, 10, 0});
+
+	startWithMap(builder);
+
+	auto * dispatcher = gameState()->getMapEventDispatcher();
+	CGPandoraBox * pandora = findFirst<CGPandoraBox>();
+	CGHeroInstance * hero = findFirst<CGHeroInstance>();
+	ASSERT_NE(dispatcher, nullptr);
+	ASSERT_NE(pandora, nullptr);
+	ASSERT_NE(hero, nullptr);
+	ASSERT_EQ(hero->stacksCount(), GameConstants::ARMY_SIZE);
+
+	const int baseGold = gold();
+	auto handle = dispatcher->onObjectVisit(*gameEventCallback, "onVisit", pandora, hero);
+
+	ASSERT_TRUE(handle.has_value()) << "the script must wait for the garrison window";
+	ASSERT_EQ(gameEventCallback->garrisonDialogs.size(), 1u);
+	EXPECT_EQ(gameEventCallback->garrisonDialogs[0].first, pandora->id);
+	EXPECT_EQ(gameEventCallback->garrisonDialogs[0].second, hero->id);
+	EXPECT_TRUE(hasAngels(*pandora, 5)) << "the creatures must wait in the box";
+	EXPECT_EQ(gold(), baseGold);
+
+	EXPECT_TRUE(dispatcher->resumeCoroutine(*gameEventCallback, *handle, std::nullopt));
+	EXPECT_EQ(pandora->stacksCount(), 0) << "creatures left in the box must be removed";
+	EXPECT_EQ(gold(), baseGold + 777);
+}
+
+TEST_F(MapScriptTest, grantCreaturesToFullArmyLeavesNoGuardsInSeerHut)
+{
+	auto builder = baseMap(EMapFormat::HOTA, GRANT_CREATURES_SCRIPT);
+	builder.heroGarrison(FULL_ARMY);
+	builder.seerHut({10, 10, 0}, TinyH3M::TinyH3MBuilder::missionScripted(7));
+
+	startWithMap(builder);
+
+	auto * dispatcher = gameState()->getMapEventDispatcher();
+	SeerHut * hut = findFirst<SeerHut>();
+	CGHeroInstance * hero = findFirst<CGHeroInstance>();
+	ASSERT_NE(dispatcher, nullptr);
+	ASSERT_NE(hut, nullptr);
+	ASSERT_NE(hero, nullptr);
+
+	auto handle = dispatcher->onObjectVisit(*gameEventCallback, "questEvents_7", hut, hero);
+
+	ASSERT_TRUE(handle.has_value()) << "the script must wait for the garrison window";
+	ASSERT_EQ(gameEventCallback->garrisonDialogs.size(), 1u);
+	EXPECT_EQ(gameEventCallback->garrisonDialogs[0].first, hut->id);
+	EXPECT_TRUE(hasAngels(*hut, 5));
+
+	EXPECT_TRUE(dispatcher->resumeCoroutine(*gameEventCallback, *handle, std::nullopt));
+	EXPECT_EQ(hut->stacksCount(), 0) << "creatures left in the hut must not become its guards";
+}
+
+TEST_F(MapScriptTest, grantCreaturesToFullVisitingHeroMovesThemToTownGarrison)
+{
+	auto builder = baseMap(EMapFormat::SOD, GRANT_CREATURES_SCRIPT);
+	builder.heroGarrison(FULL_ARMY);
+	builder.randomTown({10, 10, 0}, PLAYER);
+
+	startWithMap(builder);
+
+	auto * dispatcher = gameState()->getMapEventDispatcher();
+	CGTownInstance * town = findFirst<CGTownInstance>();
+	CGHeroInstance * hero = findFirst<CGHeroInstance>();
+	ASSERT_NE(dispatcher, nullptr);
+	ASSERT_NE(town, nullptr);
+	ASSERT_NE(hero, nullptr);
+	ASSERT_EQ(town->stacksCount(), 0);
+	placeHeroInTown(*hero, *town);
+	town->setVisitingHero(hero);
+
+	const int baseGold = gold();
+	auto handle = dispatcher->onTownTurnStart(*gameEventCallback, "townEvent", town);
+
+	ASSERT_TRUE(handle.has_value()) << "the script must wait for the garrison window";
+	ASSERT_EQ(gameEventCallback->garrisonDialogs.size(), 1u);
+	EXPECT_EQ(gameEventCallback->garrisonDialogs[0].first, town->id);
+	EXPECT_EQ(gameEventCallback->garrisonDialogs[0].second, hero->id);
+	EXPECT_TRUE(hasAngels(*town, 5));
+
+	EXPECT_TRUE(dispatcher->resumeCoroutine(*gameEventCallback, *handle, std::nullopt));
+	EXPECT_TRUE(hasAngels(*town, 5)) << "creatures left in the town garrison stay there";
+	EXPECT_EQ(gold(), baseGold + 777);
+}
+
+TEST_F(MapScriptTest, grantCreaturesToFullGarrisonHeroIsSkipped)
+{
+	auto builder = baseMap(EMapFormat::SOD, GRANT_CREATURES_SCRIPT);
+	builder.heroGarrison(FULL_ARMY);
+	builder.randomTown({10, 10, 0}, PLAYER);
+
+	startWithMap(builder);
+
+	auto * dispatcher = gameState()->getMapEventDispatcher();
+	CGTownInstance * town = findFirst<CGTownInstance>();
+	CGHeroInstance * hero = findFirst<CGHeroInstance>();
+	ASSERT_NE(dispatcher, nullptr);
+	ASSERT_NE(town, nullptr);
+	ASSERT_NE(hero, nullptr);
+	placeHeroInTown(*hero, *town);
+	town->setGarrisonedHero(hero);
+
+	const int baseGold = gold();
+	auto handle = dispatcher->onTownTurnStart(*gameEventCallback, "townEvent", town);
+
+	EXPECT_FALSE(handle.has_value()) << "without a place for the creatures the script must not wait";
+	EXPECT_TRUE(gameEventCallback->garrisonDialogs.empty());
+	EXPECT_EQ(town->stacksCount(), 0) << "a town with a garrison hero has no army of its own";
+	EXPECT_EQ(gold(), baseGold + 777);
 }

@@ -51,9 +51,13 @@ void DamageCache::buildObstacleDamageCache(std::shared_ptr<HypotheticBattle> hb,
 		if(!triggerIsNegative)
 			continue;
 
+		const bool spellCreated = spellObstacle->obstacleType == SpellCreatedObstacle::EObstacleType::SPELL_CREATED;
+		// a neutral obstacle belongs to no side and is hostile to whichever unit triggers it, as on the server
+		const bool neutralObstacle = spellObstacle->casterSide != BattleSide::ATTACKER && spellObstacle->casterSide != BattleSide::DEFENDER;
+
 		std::unique_ptr<spells::BattleCast> cast = nullptr;
 		std::unique_ptr<spells::ObstacleCasterProxy> caster = nullptr;
-		if(spellObstacle->obstacleType == SpellCreatedObstacle::EObstacleType::SPELL_CREATED)
+		if(spellCreated && !neutralObstacle)
 		{
 			// enemy hero is hidden from us, so enemy obstacles are estimated without caster bonuses
 			const auto * hero = spellObstacle->casterSide == side ? hb->battleGetFightingHero(side) : nullptr;
@@ -77,6 +81,13 @@ void DamageCache::buildObstacleDamageCache(std::shared_ptr<HypotheticBattle> hb,
 
 			if(cast)
 				cast->castEval(inner->getServerCallback(), target);
+			else if(spellCreated && neutralObstacle)
+			{
+				const BattleSide casterSide = CBattleInfoEssentials::otherSide(stack->unitSide());
+				spells::ObstacleCasterProxy neutralCaster(hb->getSidePlayer(casterSide), nullptr, *spellObstacle);
+				spells::BattleCast neutralCast(hb.get(), &neutralCaster, spells::Mode::PASSIVE, obst->getTrigger().toSpell());
+				neutralCast.castEval(inner->getServerCallback(), target);
+			}
 
 			auto damageDealt = stack->getAvailableHealth() - updated->getAvailableHealth();
 
@@ -418,6 +429,10 @@ AttackPossibility AttackPossibility::evaluate(
 			if(!ap.attackerState->alive() || !defenderStates[defender->unitId()]->alive())
 				break;
 
+			// as on the server, each shot of a multi-shot attack needs its own ammo
+			if(attackInfo.shooting && !ap.attackerState->shots.canUse())
+				break;
+
 			for(auto u : defenderUnits)
 			{
 				auto defenderState = defenderStates.at(u->unitId());
@@ -433,12 +448,11 @@ AttackPossibility AttackPossibility::evaluate(
 				vstd::amin(damageDealt, defenderState->getAvailableHealth());
 
 				defenderDamageReduce = calculateDamageReduce(u, damageDealt, damageCache);
-				ap.attackerState->afterAttack(attackInfo.shooting, false);
 
 				//FIXME: use ranged retaliation
 				attackerDamageReduce = 0;
 
-				if(i == 0 && !attackInfo.shooting && u->unitId() == defender->unitId() && defenderState->ableToRetaliate() && !counterAttacksBlocked)
+				if(i == 0 && !attackInfo.shooting && u->unitId() == defender->unitId() && defenderState->ableToRetaliateAfterBeingAttacked() && !counterAttacksBlocked)
 				{
 					for(auto retaliated : retaliatedUnits)
 					{
@@ -468,7 +482,11 @@ AttackPossibility AttackPossibility::evaluate(
 						
 					}
 
-					defenderState->afterAttack(attackInfo.shooting, true);
+					// a defender that can retaliate only once the attack removes bonuses such as petrification
+					// keeps them in this state, so its retaliation is counted by the exchange instead
+					ap.defenderRetaliated = true;
+					if(defenderState->ableToRetaliate())
+						defenderState->afterAttack(false, true);
 				}
 
 				bool isEnemy = state->battleMatchOwner(attacker, u);
@@ -495,6 +513,9 @@ AttackPossibility AttackPossibility::evaluate(
 					ap.defenderDead = !defenderState->alive();
 				}
 			}
+
+			// one attack uses one shot, however many units it hits
+			ap.attackerState->afterAttack(attackInfo.shooting, false);
 		}
 
 #if BATTLE_TRACE_LEVEL>=2

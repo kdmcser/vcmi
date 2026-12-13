@@ -17,10 +17,12 @@
 
 #include "../../lib/constants/Enumerations.h"
 #include "../../lib/bonuses/BonusEnum.h"
+#include "../../lib/battle/BattleHex.h"
 #include "../../lib/battle/BattleSide.h"
 #include "../../lib/battle/CObstacleInstance.h"
 #include "../../lib/constants/EntityIdentifiers.h"
 #include "../../lib/mapping/MapDifficulty.h"
+#include "../../lib/networkPacks/Component.h"
 
 namespace scripting::api
 {
@@ -60,6 +62,10 @@ class Enums : public scripting::ApiSerializable<Enums>
 	EnumGroup<PrimarySkill> exportPrimarySkill() const;
 	EnumGroup<PlayerColor> exportPlayerColor() const;
 	EnumGroup<EPlayerStatus> exportPlayerStatus() const;
+	EnumGroup<ComponentType> exportComponentType() const;
+	EnumGroup<spells::Mode> exportSpellMode() const;
+	EnumGroup<BattleEventType> exportBattleEvent() const;
+	EnumGroup<BattleHex::EDir> exportHexDirection() const;
 
 public:
 	static constexpr std::string_view luaName = "Enums";
@@ -78,7 +84,7 @@ public:
 		s("BonusDuration",    exportBonusDuration(),    "Lifetime selectors used by Bonus / BonusDescriptor `duration`.");
 		s("BonusSource",      exportBonusSource(),      "Origin classes used by Bonus / BonusDescriptor `sourceType`.");
 		s("BonusValueType",   exportBonusValueType(),   "Combination rules used by Bonus / BonusDescriptor `valueType`.");
-		s("BonusLimitEffect", exportBonusLimitEffect(), "Kinds of combat a bonus is limited to, used by Bonus `effectRange`.");
+		s("BonusLimitEffect", exportBonusLimitEffect(), "Kinds of attack a bonus is limited to, used by Bonus `effectRange`.");
 		s("ObstacleType",     exportObstacleType(),     "Obstacle categories used by SpellObstacleDescriptor `obstacleType`.");
 		s("WallPart",         exportWallPart(),         "Town-wall sections referenced by siege APIs and `catapultAttack`.");
 		s("BattleSide",       exportBattleSide(),       "Battlefield side identifiers: none / attacker / defender.");
@@ -86,6 +92,10 @@ public:
 		s("PrimarySkill",     exportPrimarySkill(),     "The four primary hero skills.");
 		s("PlayerColor",      exportPlayerColor(),      "Player colours, plus the neutral owner used by unowned objects.");
 		s("PlayerStatus",     exportPlayerStatus(),     "Whether a player is still playing, has won, or has lost.");
+		s("ComponentType",    exportComponentType(),    "Kinds of icons shown in message windows, used by Component `type`.");
+		s("SpellMode",        exportSpellMode(),        "Ways a spell is cast, used by BattleActionEnvironment `castSpell`.");
+		s("BattleEvent",      exportBattleEvent(),      "Battle events, used by BattleActionEnvironment `fireBattleEvent`.");
+		s("HexDirection",     exportHexDirection(),     "Side from which a unit approaches a hex, used by ActionApproach `direction`.");
 	}
 };
 

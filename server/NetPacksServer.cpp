@@ -31,6 +31,10 @@
 
 void ApplyGhNetPackVisitor::visitSaveGame(SaveGame & pack)
 {
+	gh.throwIfWrongPlayer(connection, &pack);
+	if(!boost::istarts_with(pack.fname, "Saves/"))
+		gh.throwAndComplain(connection, "Games can only be saved to the save directory!");
+
 	gh.save(pack.fname, pack.notifySuccess ? pack.player : PlayerColor::CANNOT_DETERMINE, pack.autosaveCountLimit);
 	logGlobal->info("Game has been saved as %s", pack.fname);
 	result = true;
@@ -158,10 +162,10 @@ void ApplyGhNetPackVisitor::visitSpellResearch(SpellResearch & pack)
 
 void ApplyGhNetPackVisitor::visitVisitTownBuilding(VisitTownBuilding & pack)
 {
-	gh.throwIfWrongOwner(connection, &pack, pack.tid);
+	gh.throwIfWrongPlayer(connection, &pack);
 	gh.throwIfPlayerNotActive(connection, &pack);
 
-	result = gh.visitTownBuilding(pack.tid, pack.bid);
+	result = gh.visitTownBuilding(pack.tid, pack.bid, pack.player);
 }
 
 void ApplyGhNetPackVisitor::visitRecruitCreatures(RecruitCreatures & pack)
@@ -224,6 +228,7 @@ void ApplyGhNetPackVisitor::visitManageBackpackArtifacts(ManageBackpackArtifacts
 void ApplyGhNetPackVisitor::visitManageEquippedArtifacts(ManageEquippedArtifacts & pack)
 {
 	gh.throwIfWrongOwner(connection, &pack, pack.artHolder);
+	gh.throwIfPlayerNotActive(connection, &pack);
 	if(pack.saveCostume)
 		result = gh.saveArtifactsCostume(pack.player, pack.artHolder, pack.costumeIdx);
 	else
@@ -340,8 +345,10 @@ void ApplyGhNetPackVisitor::visitTradeOnMarketplace(TradeOnMarketplace & pack)
 		ResourceSet resources;
 		for(int i = 0; i < pack.r1.size(); ++i)
 		{
-			result &= gh.sendResources(pack.val[i], pack.player, pack.r1[i].as<GameResID>(), pack.r2[i].as<PlayerColor>());
-			resources[pack.r1[i].as<GameResID>()] = pack.val[i];
+			if(gh.sendResources(pack.val[i], pack.player, pack.r1[i].as<GameResID>(), pack.r2[i].as<PlayerColor>()))
+				resources[pack.r1[i].as<GameResID>()] = pack.val[i];
+			else
+				result = false;
 		}
 		
 		if(pack.r1.size())

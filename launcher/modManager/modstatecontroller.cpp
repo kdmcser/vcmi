@@ -20,7 +20,7 @@
 #include "../../lib/modding/CModHandler.h"
 #include "../../lib/modding/IdentifierStorage.h"
 #include "../../lib/json/JsonNode.h"
-#include "../../lib/texts/CGeneralTextHandler.h"
+#include "../../lib/texts/Languages.h"
 
 #include "../../vcmiqt/jsonutils.h"
 #include "../../vcmiqt/launcherdirs.h"
@@ -153,12 +153,15 @@ QString detectModArchive(QString path, QString modName, std::vector<std::string>
 }
 
 
-QString ModStateController::modIdFromArchivePath(const QString & archivePath)
+QString ModStateController::modIdFromArchivePath(const QString & archivePath, bool removeGithubSuffix)
 {
 	QString name = QFileInfo(archivePath).completeBaseName().toLower();
-	name.remove(QRegularExpression("-[0-9a-f]{40}$"));
-	name.remove(QRegularExpression("-vcmi-.+$"));
-	name.remove(QRegularExpression("-main$"));
+	if(removeGithubSuffix)
+	{
+		name.remove(QRegularExpression("-[0-9a-f]{40}$"));
+		name.remove(QRegularExpression("-vcmi-.+$"));
+		name.remove(QRegularExpression("-main$"));
+	}
 	return name;
 }
 
@@ -263,7 +266,7 @@ bool ModStateController::canEnableMod(QString modname)
 	if(!mod.isCompatible())
 		return addError(modname, tr("Mod is not compatible, please update VCMI and check the latest mod revisions"));
 
-	if (mod.isTranslation() && CGeneralTextHandler::getPreferredLanguage() != mod.getBaseLanguage().toStdString())
+	if (mod.isTranslation() && Languages::getPreferredLanguage() != mod.getBaseLanguage().toStdString())
 		return addError(modname, tr("Can not enable translation mod for a different language!"));
 
 	for(const auto & modEntry : mod.getDependencies())
@@ -316,7 +319,13 @@ bool ModStateController::installMod(QString modname, QString archivePath)
 		return addError(modname, tr("Mod archive is missing"));
 
 	std::vector<std::string> filesToExtract;
-	QString modDirName = ::detectModArchive(archivePath, modname, filesToExtract);
+	auto inspection = std::async(std::launch::async, [&archivePath, &modname, &filesToExtract]()
+	{
+		return ::detectModArchive(archivePath, modname, filesToExtract);
+	});
+	while(inspection.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready)
+		qApp->processEvents();
+	QString modDirName = inspection.get();
 	if(!modDirName.size())
 		return addError(modname, tr("Mod archive is invalid or corrupted"));
 
@@ -360,7 +369,11 @@ bool ModStateController::installMod(QString modname, QString archivePath)
 	
 	const QDir extractedDir(stagingPath + '/' + modDirName);
 
-	if(!futureExtract.get() || (settings["launcher"]["fullModExtraction"].Bool() && !extractNestedModArchives(this, modname, extractedDir.path())))
+	if(!futureExtract.get())
+		return addError(modname, tr("Failed to extract mod data"));
+	extractionProgress(filesToExtract.size(), filesToExtract.size());
+
+	if(settings["launcher"]["fullModExtraction"].Bool() && !extractNestedModArchives(this, modname, extractedDir.path()))
 		return addError(modname, tr("Failed to extract mod data"));
 
 	QDir githubDir(extractedDir.filePath(".github"));
@@ -406,21 +419,17 @@ bool ModStateController::doUninstallMod(QString modname)
 
 bool ModStateController::removeModDir(QString path)
 {
-	// issues 2673 and 2680 its why you do not recursively remove without sanity check
-	QDir checkDir(path);
-	QDir dir(path);
-	
-	if(!checkDir.cdUp() || QString::compare("Mods", checkDir.dirName(), Qt::CaseInsensitive))
-		return false;
-#ifndef VCMI_MOBILE // ios and android applications are stored in the isolated container
-	if(!checkDir.cdUp() || QString::compare("vcmi", checkDir.dirName(), Qt::CaseInsensitive))
+	// Only remove direct children of the configured Mods directory (issues 2673 and 2680).
+	const QDir dir(path);
+	const QString modsPath = QDir(CLauncherDirs::modsPath()).canonicalPath();
+	const QString targetPath = dir.canonicalPath();
+	if(modsPath.isEmpty() || targetPath.isEmpty() || QDir(modsPath).isRoot()
+		|| QFileInfo(dir.absolutePath()).isSymLink())
 		return false;
 
-	if(!dir.absolutePath().contains("vcmi", Qt::CaseInsensitive))
-		return false;
-#endif
-	if(!dir.absolutePath().contains("Mods", Qt::CaseInsensitive))
+	QDir parentDir(targetPath);
+	if(!parentDir.cdUp() || parentDir != QDir(modsPath))
 		return false;
 
-	return dir.removeRecursively();
+	return QDir(targetPath).removeRecursively();
 }

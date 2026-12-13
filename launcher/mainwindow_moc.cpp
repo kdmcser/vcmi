@@ -21,9 +21,11 @@
 #include "../lib/texts/Languages.h"
 #include "../lib/ExceptionsCommon.h"
 
-#include "updatedialog_moc.h"
+#include "updates/UpdateChecker.h"
 #include "main.h"
 #include "helper.h"
+#include "languages.h"
+#include "modManager/modstatecontroller.h"
 #ifndef VCMI_MOBILE
 #include "gamepadHandler.h"
 #endif
@@ -83,6 +85,9 @@ MainWindow::MainWindow(QWidget * parent)
 {
 	load(); // load FS before UI
 
+	// tabs access the checker while they are created
+	updateChecker = new UpdateChecker(this);
+
 	bool setupCompleted = settings["launcher"]["setupCompleted"].Bool();
 
 	if (!setupCompleted)
@@ -136,6 +141,10 @@ MainWindow::MainWindow(QWidget * parent)
 	else
 		enterSetup();
 
+	connect(ui->modlistView, &CModListView::importStateChanged, this, [this]()
+	{
+		setGamepadStartAllowed(gamepadStartAllowed);
+	});
 	setGamepadStartAllowed(h3DataFound && setupCompleted);
 
 	ui->settingsView->setDisplayList();
@@ -146,19 +155,19 @@ MainWindow::MainWindow(QWidget * parent)
 #endif
 
 	if(settings["launcher"]["updateOnStartup"].Bool())
-		UpdateDialog::showUpdateDialog(false);
+		updateChecker->check();
 }
 
 void MainWindow::setGamepadStartAllowed(bool allowed)
 {
 	gamepadStartAllowed = allowed;
-	Helper::allowGamepadStart(allowed);
+	Helper::allowGamepadStart(allowed && !ui->modlistView->isImportInProgress());
 }
 
 void MainWindow::startGameFromGamepad()
 {
 	// setup and dialogs can't be operated with a gamepad, so don't take control away from the player
-	if(!gamepadStartAllowed || QApplication::activeModalWidget())
+	if(!gamepadStartAllowed || ui->modlistView->isImportInProgress() || QApplication::activeModalWidget())
 		return;
 
 	hide();
@@ -327,11 +336,11 @@ void MainWindow::detectPreferredLanguage()
 	}
 }
 
-void MainWindow::enterSetup()
+void MainWindow::enterSetup(bool showGameData)
 {
 	ui->sidePanel->setVisible(false);
 	ui->tabListWidget->setCurrentIndex(TabRows::SETUP);
-	ui->setupView->enterSetup();
+	ui->setupView->enterSetup(showGameData);
 }
 
 void MainWindow::exitSetup(bool goToMods)
@@ -357,6 +366,12 @@ void MainWindow::switchToStartTab()
 	auto* startGameTabWidget = qobject_cast<StartGameTab*>(ui->tabListWidget->widget(TabRows::START));
 	if(startGameTabWidget)
 		startGameTabWidget->refreshState();
+}
+
+void MainWindow::switchToUpdateTab()
+{
+	ui->startGameButton->setEnabled(true);
+	ui->tabListWidget->setCurrentIndex(TabRows::UPDATE);
 }
 
 void MainWindow::switchToModsTab()
@@ -395,6 +410,11 @@ CModListView * MainWindow::getModView()
 CSettingsView * MainWindow::getSettingsView()
 {
 	return ui->settingsView;
+}
+
+UpdateChecker * MainWindow::getUpdateChecker()
+{
+	return updateChecker;
 }
 
 void MainWindow::on_modslistButton_clicked()
@@ -448,7 +468,14 @@ void MainWindow::manualInstallFile(QString filePath)
 	QString fileName = QFileInfo{filePath}.fileName();
 	if(realFilePath.endsWith(".zip", Qt::CaseInsensitive))
 	{
-		getModView()->installFiles(QStringList{filePath});
+		if(filePath.startsWith("content://", Qt::CaseInsensitive) || !QFileInfo(filePath).isFile())
+		{
+			// URI sources need a local copy before minizip can open them.
+			const QString archiveName = ModStateController::modIdFromArchivePath(realFilePath, true) + ".zip";
+			getModView()->downloadFile(archiveName, QUrl::fromLocalFile(filePath), tr("mod archive"));
+		}
+		else
+			getModView()->installFiles(QStringList{filePath}, true);
 	}
 	else if(realFilePath.endsWith(".json", Qt::CaseInsensitive))
 	{
@@ -474,12 +501,11 @@ void MainWindow::manualInstallFile(QString filePath)
 ETranslationStatus MainWindow::getTranslationStatus()
 {
 	QString preferredlanguage = QString::fromStdString(settings["general"]["language"].String());
-	QString installedlanguage = QString::fromStdString(settings["session"]["language"].String());
-
-	if (preferredlanguage == installedlanguage)
-		return ETranslationStatus::ACTIVE;
-
+	QString installedlanguage = Languages::getHeroesDataLanguage();
 	QString modName = getModView()->getTranslationModName(preferredlanguage);
+
+	if (preferredlanguage == installedlanguage && (modName.isEmpty() || !getModView()->isModInstalled(modName)))
+		return ETranslationStatus::NATIVE_LANGUAGE;
 
 	if (modName.isEmpty())
 		return ETranslationStatus::NOT_AVAILABLE;

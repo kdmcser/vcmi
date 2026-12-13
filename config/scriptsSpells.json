@@ -248,9 +248,10 @@
 			"additionalProperties" : false
 		}
 	},
-	"attachCombatScript" : {
+	"attachBattleEvent" : {
 		"implements" : "spellEffect",
-		"script" : "spells/attachCombatScript",
+		"compatibilityIdentifiers" : [ "attachCombatScript" ], // MOD COMPATIBILITY: remove after 1.8 release
+		"script" : "spells/attachBattleEvent",
 		"patches" : [ ],
 		"schema" : {
 			"properties" : {
@@ -269,7 +270,7 @@
 		"implements" : "spellEffect",
 		"script" : "spells/timed",
 		"stringRegistrations" : ["battleLogSingular", "battleLogPlural"],
-		"patches" : ["spells/patches/timedShield", "spells/patches/timedBind"],
+		"patches" : ["spells/patches/timedBind"],
 		"schema" : {
 			"properties" : {
 				"type" : {},

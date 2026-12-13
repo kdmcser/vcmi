@@ -23,6 +23,9 @@ end
 function Script:isValidTarget(mechanics, unit)
 	if not unit:isDead() then return false end
 
+	-- demons take the army slot of their corpse after battle, and a commander has none
+	if unit:isCommander() then return false end
+
 	local hexes = unit:getHexes()
 	for i = 1, hexes:size() do
 		local hex = hexes:at(i)
@@ -52,10 +55,16 @@ function Script:apply(mechanics, server, target)
 			break
 		end
 
+		-- demons rise on the back hex of a double-wide corpse, whichever of its hexes was targeted
+		local corpseHex = targetStack:getBackHex()
+		if not corpseHex:isValid() then
+			corpseHex = targetStack:getPosition()
+		end
+
 		local hex = battle:getAvailableHex(
 			creatureType,
 			mechanics:getCasterSide(),
-			targetStack:getPosition()
+			corpseHex
 		)
 
 		if not hex:isValid() then
