@@ -275,8 +275,8 @@ void VictoryConditions::update()
 				assert(victoryTypeWidget);
 				cond.objectType = BuildingID(victoryTypeWidget->currentData().toInt());
 				int townIdx = victorySelectWidget->currentData().toInt();
-				if(auto * town = controller->map()->getObject(ObjectInstanceID(townIdx)))
-					cond.position = town->pos;
+				if(townIdx > -1)
+					cond.position = controller->map()->objects[townIdx]->pos;
 				specialVictory.effect.toOtherMessage.appendTextID("core.genrltxt.283");
 				specialVictory.onFulfill.appendTextID("core.genrltxt.282");
 				specialVictory.trigger = EventExpression(cond);
@@ -288,8 +288,7 @@ void VictoryConditions::update()
 				assert(victoryTypeWidget);
 				cond.objectType = Obj(Obj::TOWN);
 				int townIdx = victoryTypeWidget->currentData().toInt();
-				if(auto * town = controller->map()->getObject(ObjectInstanceID(townIdx)))
-					cond.position = town->pos;
+				cond.position = controller->map()->objects[townIdx]->pos;
 				specialVictory.effect.toOtherMessage.appendTextID("core.genrltxt.250");
 				specialVictory.onFulfill.appendTextID("core.genrltxt.249");
 				specialVictory.trigger = EventExpression(cond);
@@ -301,8 +300,7 @@ void VictoryConditions::update()
 				assert(victoryTypeWidget);
 				cond.objectType = Obj(Obj::HERO);
 				int heroIdx = victoryTypeWidget->currentData().toInt();
-				if(auto * hero = controller->map()->getObject(ObjectInstanceID(heroIdx)))
-					cond.position = hero->pos;
+				cond.position = controller->map()->objects[heroIdx]->pos;
 				specialVictory.effect.toOtherMessage.appendTextID("core.genrltxt.253");
 				specialVictory.onFulfill.appendTextID("core.genrltxt.252");
 				specialVictory.trigger = EventExpression(cond);
@@ -314,8 +312,8 @@ void VictoryConditions::update()
 				assert(victoryTypeWidget);
 				cond.objectType = ArtifactID(victoryTypeWidget->currentData().toInt());
 				int townIdx = victorySelectWidget->currentData().toInt();
-				if(auto * town = controller->map()->getObject(ObjectInstanceID(townIdx)))
-					cond.position = town->pos;
+				if(townIdx > -1)
+					cond.position = controller->map()->objects[townIdx]->pos;
 				specialVictory.effect.toOtherMessage.appendTextID("core.genrltxt.293");
 				specialVictory.onFulfill.appendTextID("core.genrltxt.292");
 				specialVictory.trigger = EventExpression(cond);
@@ -327,8 +325,7 @@ void VictoryConditions::update()
 				assert(victoryTypeWidget);
 				cond.objectType = Obj(Obj::MONSTER);
 				int monsterIdx = victoryTypeWidget->currentData().toInt();
-				if(auto * monster = controller->map()->getObject(ObjectInstanceID(monsterIdx)))
-					cond.position = monster->pos;
+				cond.position = controller->map()->objects[monsterIdx]->pos;
 				specialVictory.effect.toOtherMessage.appendTextID("core.genrltxt.287");
 				specialVictory.onFulfill.appendTextID("core.genrltxt.286");
 				specialVictory.trigger = EventExpression(cond);

@@ -167,8 +167,7 @@ void LoseConditions::update()
 				cond.objectType = Obj(Obj::TOWN);
 				assert(loseTypeWidget);
 				int townIdx = loseTypeWidget->currentData().toInt();
-				if(auto * town = controller->map()->getObject(ObjectInstanceID(townIdx)))
-					cond.position = town->pos;
+				cond.position = controller->map()->objects[townIdx]->pos;
 				noneOf.expressions.push_back(cond);
 				specialDefeat.onFulfill.appendTextID("core.genrltxt.251");
 				specialDefeat.trigger = EventExpression(noneOf);
@@ -183,8 +182,7 @@ void LoseConditions::update()
 				cond.objectType = Obj(Obj::HERO);
 				assert(loseTypeWidget);
 				int townIdx = loseTypeWidget->currentData().toInt();
-				if(auto * hero = controller->map()->getObject(ObjectInstanceID(townIdx)))
-					cond.position = hero->pos;
+				cond.position = controller->map()->objects[townIdx]->pos;
 				noneOf.expressions.push_back(cond);
 				specialDefeat.onFulfill.appendTextID("core.genrltxt.253");
 				specialDefeat.trigger = EventExpression(noneOf);

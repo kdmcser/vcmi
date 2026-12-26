@@ -173,7 +173,7 @@ public:
 	/// Rebuilds the index of magical terrain, needed once objects are placed and initialized
 	void calculateSpecialTerrain();
 
-	/// Remove an object without changing other instance IDs, so undo/redo can reuse its slot.
+	/// Remove objects and shifts object indicies.
 	/// Only for use in map editor / RMG
 	std::shared_ptr<CGObjectInstance> removeObject(ObjectInstanceID oldObject);
 

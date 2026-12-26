@@ -151,23 +151,21 @@ void PlayerParams::allowedFactionsCheck(QListWidgetItem * item)
 
 void PlayerParams::on_mainTown_currentIndexChanged(int index)
 {
-	const auto townId = index > 0 ? ObjectInstanceID(ui->mainTown->currentData().toInt()) : ObjectInstanceID::NONE;
-	const auto * town = dynamic_cast<const CGTownInstance *>(controller.map()->getObject(townId));
-	if(!town)
+	if(index == 0) //default
 	{
 		ui->generateHero->setEnabled(false);
 		ui->generateHero->setChecked(false);
-		ui->generateHero->setToolTip(QString());
 		playerInfo.hasMainTown = false;
 		playerInfo.posOfMainTown = int3(-1, -1, -1);
 	}
 	else
 	{
+		auto town = controller.map()->objects.at(ui->mainTown->currentData().toInt());
 		playerInfo.hasMainTown = true;
 		playerInfo.posOfMainTown = town->pos;
 
 		// game can not place generated hero into a town that already has a visiting hero
-		const auto * heroInTown = controller.map()->getHeroAtTownEntrance(*town);
+		const auto * heroInTown = controller.map()->getHeroAtTownEntrance(dynamic_cast<const CGTownInstance &>(*town));
 		ui->generateHero->setEnabled(heroInTown == nullptr);
 		if(heroInTown)
 		{

@@ -40,7 +40,6 @@ CMapInfo::CMapInfo()
 CMapInfo::~CMapInfo() = default;
 
 
-
 void CMapInfo::mapInit(const std::string & fname)
 {
 	fileURI = fname;

@@ -728,10 +728,35 @@ std::shared_ptr<CGObjectInstance> CMap::removeObject(ObjectInstanceID oldObject)
 	instanceNames.erase(obj->instanceName);
 	obj->afterRemoveFromMap(this);
 
-	// Keep a hole instead of erasing and renumbering the following objects.
-	// Object instance ids must stay stable so that undo/redo in the map editor
-	// can put the removed object back into its original slot.
-	objects.at(oldObject.getNum()) = nullptr;
+	//update indices
+
+	auto iter = std::next(objects.begin(), obj->id.getNum());
+	iter = objects.erase(iter);
+
+	for(int i = obj->id.getNum(); iter != objects.end(); ++i, ++iter)
+		(*iter)->id = ObjectInstanceID(i);
+
+	for (auto & town : towns)
+		if (town.getNum() >= obj->id)
+			town = ObjectInstanceID(town.getNum()-1);
+
+	for (auto & hero : heroesOnMap)
+		if (hero.getNum() >= obj->id)
+			hero = ObjectInstanceID(hero.getNum()-1);
+
+	for(auto & tile : terrain)
+	{
+		for (auto & objectID : tile.blockingObjects)
+			if (objectID.getNum() >= obj->id)
+				objectID = ObjectInstanceID(objectID.getNum()-1);
+
+		for (auto & objectID : tile.visitableObjects)
+			if (objectID.getNum() >= obj->id)
+				objectID = ObjectInstanceID(objectID.getNum()-1);
+	}
+
+	//TODO: Clean artifact instances (mostly worn by hero?) and quests related to this object
+	//This causes crash with undo/redo in editor
 
 	if(!specialTerrain.empty() && dynamic_cast<const CGTerrainPatch *>(obj.get()))
 		calculateSpecialTerrain();
@@ -977,29 +1002,19 @@ void CMap::reindexObjects()
 	for (size_t i = 0; i < objects.size(); ++i)
 		objects[i]->id = ObjectInstanceID(i);
 
-	// Remap references that were stored as old indices to the new indices.
-	// A reference pointing to an empty slot should not exist, but guard against it.
-	auto remap = [&oldIndex](ObjectInstanceID id) -> ObjectInstanceID
-	{
-		if (id.getNum() < 0 || id.getNum() >= static_cast<int>(oldIndex.size()))
-			return id;
-		const auto & obj = oldIndex[id.getNum()];
-		return obj ? obj->id : id;
-	};
-
 	for (auto & town : towns)
-		town = remap(town);
+		town = oldIndex.at(town.getNum())->id;
 
 	for (auto & hero : heroesOnMap)
-		hero = remap(hero);
+		hero = oldIndex.at(hero.getNum())->id;
 
 	for(auto & tile : terrain)
 	{
 		for (auto & objectID : tile.blockingObjects)
-			objectID = remap(objectID);
+			objectID = oldIndex.at(objectID.getNum())->id;
 
 		for (auto & objectID : tile.visitableObjects)
-			objectID = remap(objectID);
+			objectID = oldIndex.at(objectID.getNum())->id;
 	}
 }
 

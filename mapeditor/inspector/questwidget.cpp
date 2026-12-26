@@ -276,8 +276,8 @@ void QuestWidget::loadQuestData()
 	}
 
 	ObjectInstanceID killTarget = selectedQuest->mission.destroyedObjects.empty() ? ObjectInstanceID::NONE : selectedQuest->mission.destroyedObjects.front();
-	if(const auto * target = controller.map()->getObject(killTarget))
-		ui->lKillTarget->setText(QString::fromStdString(target->instanceName));
+	if(killTarget != ObjectInstanceID::NONE && killTarget < controller.map()->objects.size())
+		ui->lKillTarget->setText(QString::fromStdString(controller.map()->objects[killTarget]->instanceName));
 	else
 	{
 		selectedQuest->mission.destroyedObjects.clear();

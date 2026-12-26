@@ -760,28 +760,8 @@ void CMapFormatJson::serializeTimedEvents(JsonSerializeFormat & handler)
 {
 	auto events = handler.enterArray("events");
 	std::vector<CMapEvent> temp(map->events.begin(), map->events.end());
-
-	if (handler.saving && !temp.empty())
-	{
-		// writeObjects() skips empty slots. Only renumber references in the copy being saved.
-		std::vector<ObjectInstanceID> fileIds(map->objects.size(), ObjectInstanceID::NONE);
-		si32 nextId = 0;
-		for (size_t i = 0; i < map->objects.size(); ++i)
-			if (map->objects[i])
-				fileIds[i] = ObjectInstanceID(nextId++);
-
-		for (auto & event : temp)
-		{
-			auto & ids = event.deletedObjectsInstances;
-			std::erase_if(ids, [this](ObjectInstanceID id) { return !map->getObject(id); });
-			for (auto & id : ids)
-				id = fileIds.at(id.getNum());
-		}
-	}
-
 	events.serializeStruct(temp);
-	if (!handler.saving)
-		map->events.assign(temp.begin(), temp.end());
+	map->events.assign(temp.begin(), temp.end());
 }
 
 void CMapFormatJson::serializePredefinedHeroes(JsonSerializeFormat & handler)
