@@ -9,8 +9,6 @@
 // "logical instructions" out of the source tree -- the same logical instruction maps to a
 // different byte value in every build, so reconstructing it requires understanding the
 // permutation logic in lib/filesystem/protect/VmAsm.h.
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace ModPassword
 {
 namespace Vm
@@ -22,7 +20,5 @@ constexpr std::uint8_t vmOpcodeXorMask = 0x@VM_KEY_X@;
 
 }
 }
-
-VCMI_LIB_NAMESPACE_END
 
 #endif // VM_KEY_H

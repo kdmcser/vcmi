@@ -9,8 +9,6 @@
  */
 #include "Vm.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace ModPassword
 {
 namespace Vm
@@ -249,5 +247,3 @@ void wipe(Context & context)
 
 }
 }
-
-VCMI_LIB_NAMESPACE_END

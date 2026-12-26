@@ -15,8 +15,6 @@
 #include <cstdint>
 #include <string>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 /// Reconstruction of the mod password.
 ///
 /// Neither the ciphertext nor the mask appears verbatim in the binary: CMake splits the
@@ -38,5 +36,3 @@ std::uint8_t secretMaskByte(std::size_t index);
 std::size_t secretMaskLength();
 
 }
-
-VCMI_LIB_NAMESPACE_END

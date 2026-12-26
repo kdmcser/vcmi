@@ -23,8 +23,6 @@
 #include <minizip/unzip.h>
 #endif
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace ModPassword
 {
 
@@ -111,5 +109,3 @@ private:
 };
 
 }
-
-VCMI_LIB_NAMESPACE_END

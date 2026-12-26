@@ -13,8 +13,6 @@
 
 #include <cstdint>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace ModPassword
 {
 
@@ -54,5 +52,3 @@ namespace ModPassword
 std::uint8_t antiDebugBias();
 
 }
-
-VCMI_LIB_NAMESPACE_END
