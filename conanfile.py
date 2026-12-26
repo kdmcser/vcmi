@@ -12,16 +12,7 @@ class VCMIApp(VCMI):
     def requirements(self):
         super().requirements()
 
-        # The encrypted zip support in lib/ includes OpenSSL headers directly, so OpenSSL
-        # has to be a direct requirement here. On non-Apple platforms Qt pulls OpenSSL into
-        # the graph anyway (the qt:openssl option), but Conan only publishes include
-        # directories of direct requirements to CMake - an OpenSSL that is merely
-        # transitive comes without include dirs and the headers can't be found.
-        # On Apple the package also has to be built for the first time, i.e. `conan
-        # install` needs `--build=missing`.
-        #
-        # Note: this is deliberately done here and not in the dependencies submodule, so
-        # that upstream dependency updates stay mergeable.
+        # Encrypted ZIP support needs OpenSSL headers even when Qt is disabled.
         self.requires("openssl/[^3.0]")
 
     def _pathForCmake(self, path: str) -> str:
@@ -61,9 +52,14 @@ class VCMIApp(VCMI):
         tc = CMakeToolchain(self)
         tc.variables["USING_CONAN"] = True
         tc.variables["CONAN_RUNTIME_LIBS_FILE"] = self._generateRuntimeLibsFile()
+        if self.options.qt_version != "None":
+            tc.variables["QT_PACKAGE_DIR"] = self._pathForCmake(self.dependencies.host["qt"].package_folder)
         if self.settings.os == "Android":
             tc.variables["CMAKE_ANDROID_API"] = str(self.settings.os.api_level)
-            tc.variables["SDL_JAVA_SRC_DIR"] = os.path.join(self.dependencies.host["sdl"].package_folder, "share", "java", "SDL2")
+            # SDL's Android glue: .java sources for SDL2, a prebuilt jar for SDL3
+            sdl = self.dependencies.host["sdl"]
+            tc.variables["SDL_JAVA_SRC_DIR"] = os.path.join(
+            sdl.package_folder, "share", "java", "SDL" + str(sdl.ref.version).split(".")[0])
         elif self.settings.os == "Windows":
-            tc.variables["CONAN_RUNENV_SCRIPT"] = self._pathForCmake(os.path.join(self.build_folder, "conanrun"))
+            tc.variables["CONAN_ZLIB_DIR"] = self._pathForCmake(self.dependencies.host["zlib"].cpp_info.bindirs[0])
         tc.generate()

@@ -9,100 +9,103 @@
  */
 #include "StdInc.h"
 #include "CZipLoader.h"
+
+#include "protect/EncryptedZipReader.h"
 #include "../ExceptionsCommon.h"
 #include "../ScopeGuard.h"
 #include "../texts/TextOperations.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
-CZipStream::CZipStream(const std::shared_ptr<CIOApi> & api, const boost::filesystem::path & archive, unz64_file_pos filepos)
+namespace
 {
-	zlib_filefunc64_def zlibApi;
+/// Performance optimization: every unzOpen scans up to 64 KB at the end of the archive for its central directory.
+/// Each thread keeps the handle of the last CZipStream destroyed on this thread and reuses it for the next load from the same archive.
+/// Files are mostly loaded in runs from one archive, so this removes most reopens while keeping at most one idle handle per thread
+struct IdleZipHandle
+{
+	uint64_t archiveId = 0;
+	unzFile handle = nullptr;
 
-	zlibApi = api->getApiStructure();
-
-	file = unzOpen2_64(archive.c_str(), &zlibApi);
-	if(file == nullptr)
+	~IdleZipHandle()
 	{
-		logGlobal->error("Failed to open zip archive %s", archive.string());
-		throw DataLoadingException("Failed to open zip archive '" + archive.string() + "'");
+		if(handle)
+			unzClose(handle);
 	}
+};
 
-	// If these two calls fail, not a single byte of file_info is written. The original code ignored the
-	// return values, so getSize() / calculateCRC32() would read garbage from the stack, and the caller
-	// would then use it to resize a buffer and blow up. This must be treated as a hard error.
-	unz_file_info64 file_info{};
-	char filename_inzip[256]{};
-	if(unzGoToFilePos64(file, &filepos) != UNZ_OK
-	   || unzGetCurrentFileInfo64(file, &file_info, filename_inzip, sizeof(filename_inzip),
-	                              nullptr, 0, nullptr, 0) != UNZ_OK)
+thread_local IdleZipHandle idleHandle;
+std::atomic<uint64_t> nextArchiveId = 1;
+
+template<typename Visitor>
+bool forEachZipEntry(unzFile archive, const Visitor & visitor)
+{
+	int result = unzGoToFirstFile(archive);
+	while(result == UNZ_OK)
 	{
-		logGlobal->error("Failed to locate entry in zip archive %s", archive.string());
-		unzClose(file);
-		throw DataLoadingException("Failed to locate entry in zip archive '" + archive.string() + "'");
-	}
+		unz_file_info64 info{};
+		unz64_file_pos position{};
+		if(unzGetCurrentFileInfo64(archive, &info, nullptr, 0, nullptr, 0, nullptr, 0) != UNZ_OK)
+			return false;
 
-	if ((file_info.flag & 1) != 0)
-	{
-		// Encrypted entries (ZipCrypto and AES) are all handed to the protected reader: giving them to
-		// minizip would require passing the plaintext password in, which is exactly what an attacker wants.
-		// The path must be passed as archive.c_str(): on Windows it is wide-character, matching the IO
-		// implementation's convention; passing std::string::c_str() would be interpreted as a wide string,
-		// scrambling the path so it could never be opened.
-		unz64_file_pos entryPosition;
-		if(unzGetFilePos64(file, &entryPosition) == UNZ_OK)
-			encryptedReader = std::make_unique<ModPassword::EncryptedZipReader>(
-			    zlibApi, archive.c_str(), entryPosition.pos_in_zip_directory);
+		std::string name(info.size_filename + 1, '\0');
+		if(unzGetCurrentFileInfo64(archive, &info, name.data(), static_cast<uLong>(name.size()), nullptr, 0, nullptr, 0) != UNZ_OK)
+			return false;
+		if(unzGetFilePos64(archive, &position) != UNZ_OK)
+			return false;
 
-		// If it cannot be opened (wrong password, tampered ciphertext, corrupt archive), report it as
-		// VCMI's unified "resource cannot be read" type and let the upper layer decide what to do. Note
-		// that we must not throw std::runtime_error: this path (CModState::computeChecksum and the like)
-		// only recognizes DataLoadingException, and any other type would escape all the way to the top
-		// level and crash the client.
-		if(encryptedReader == nullptr || encryptedReader->isFailed())
-		{
-			logGlobal->error("Failed to open encrypted entry %s in %s", filename_inzip, archive.string());
-			unzCloseCurrentFile(file);
-			unzClose(file);
-			throw DataLoadingException("Failed to open encrypted entry '" + std::string(filename_inzip)
-			                           + "' in '" + archive.string() + "'");
-		}
+		name.resize(info.size_filename);
+		if(!name.empty() && name.find('\0') == std::string::npos)
+			visitor(std::move(name), position);
+
+		result = unzGoToNextFile(archive);
 	}
-	else 
-		unzOpenCurrentFile(file);
+	return result == UNZ_END_OF_LIST_OF_FILE;
+}
+}
+
+CZipStream::CZipStream(unzFile file, uint64_t archiveId, const unz_file_info64 & info, std::unique_ptr<ModPassword::EncryptedZipReader> encryptedReader):
+	file(file),
+	archiveId(archiveId),
+	entrySize(info.uncompressed_size),
+	entryCrc(info.crc),
+	encryptedReader(std::move(encryptedReader))
+{
 }
 
 CZipStream::~CZipStream()
 {
-	// The authentication code of an encrypted entry was already verified when it was opened; if it had not passed, no data could be read at all
-	unzCloseCurrentFile(file);
-	unzClose(file);
+	if(!encryptedReader)
+		unzCloseCurrentFile(file);
+
+	if(archiveId == 0)
+	{
+		unzClose(file);
+		return;
+	}
+
+	if(idleHandle.handle)
+		unzClose(idleHandle.handle);
+	idleHandle.archiveId = archiveId;
+	idleHandle.handle = file;
 }
 
 si64 CZipStream::readMore(ui8 * data, si64 size)
 {
-	if (encryptedReader)
-		return encryptedReader->read(data, size);
-
-	return unzReadCurrentFile(file, data, static_cast<unsigned int>(size));
+	const si64 bytesRead = encryptedReader
+		? encryptedReader->read(data, size)
+		: unzReadCurrentFile(file, data, static_cast<unsigned int>(size));
+	if(bytesRead < 0 || (encryptedReader && encryptedReader->isFailed()))
+		throw DataLoadingException("Failed to read zip entry");
+	return bytesRead;
 }
 
 si64 CZipStream::getSize()
 {
-	unz_file_info64 info{};
-	if(unzGetCurrentFileInfo64(file, &info, nullptr, 0, nullptr, 0, nullptr, 0) != UNZ_OK)
-		return 0;
-
-	return info.uncompressed_size;
+	return entrySize;
 }
 
 ui32 CZipStream::calculateCRC32()
 {
-	unz_file_info64 info{};
-	if(unzGetCurrentFileInfo64(file, &info, nullptr, 0, nullptr, 0, nullptr, 0) != UNZ_OK)
-		return 0;
-
-	return info.crc;
+	return entryCrc;
 }
 
 ///CZipLoader
@@ -111,6 +114,8 @@ CZipLoader::CZipLoader(const std::string & mountPoint, const boost::filesystem::
 	zlibApi(ioApi->getApiStructure()),
 	archiveName(archive),
 	mountPoint(mountPoint),
+	// handles of other I/O APIs may use streams that are destroyed together with the loader, so they are never kept for reuse
+	archiveId(dynamic_cast<CDefaultIOApi *>(ioApi.get()) ? nextArchiveId++ : 0),
 	files(listFiles(mountPoint, archive))
 {
 	logGlobal->trace("Zip archive loaded, %d files found", files.size());
@@ -123,34 +128,61 @@ std::unordered_map<ResourcePath, unz64_file_pos> CZipLoader::listFiles(const std
 	unzFile file = unzOpen2_64(archive.c_str(), &zlibApi);
 
 	if(file == nullptr)
-		logGlobal->error("%s failed to open", archive.string());
-
-	if (unzGoToFirstFile(file) == UNZ_OK)
 	{
-		do
-		{
-			unz_file_info64 info;
-			std::vector<char> filename;
-			// Fill unz_file_info structure with current file info
-			unzGetCurrentFileInfo64 (file, &info, nullptr, 0, nullptr, 0, nullptr, 0);
-
-			filename.resize(info.size_filename);
-			// Get name of current file. Contrary to docs "info" parameter can't be null
-			unzGetCurrentFileInfo64(file, &info, filename.data(), static_cast<uLong>(filename.size()), nullptr, 0, nullptr, 0);
-
-			std::string filenameString(filename.data(), filename.size());
-			unzGetFilePos64(file, &ret[ResourcePath(mountPoint + filenameString)]);
-		}
-		while (unzGoToNextFile(file) == UNZ_OK);
+		logGlobal->error("%s failed to open", TextOperations::filesystemPathToUtf8(archive));
+		return ret;
 	}
-	unzClose(file);
+
+	auto closeArchive = vstd::makeScopeGuard([file]() { unzClose(file); });
+	const bool success = forEachZipEntry(file, [&ret, &mountPoint](const std::string & name, const unz64_file_pos & position)
+	{
+		const auto fullName = mountPoint + name;
+		const auto resource = boost::algorithm::ends_with(name, "/") ? ResourcePath(fullName, EResType::DIRECTORY) : ResourcePath(fullName);
+		ret.insert_or_assign(resource, position);
+	});
+	if(!success)
+		logGlobal->error("Failed to read zip directory in '%s'", TextOperations::filesystemPathToUtf8(archive));
 
 	return ret;
 }
 
 std::unique_ptr<CInputStream> CZipLoader::load(const ResourcePath & resourceName) const
 {
-	return std::unique_ptr<CInputStream>(new CZipStream(ioApi, archiveName, files.at(resourceName)));
+	unz64_file_pos filepos = files.at(resourceName);
+	unzFile handle = nullptr;
+
+	if(archiveId != 0 && idleHandle.archiveId == archiveId)
+		handle = std::exchange(idleHandle.handle, nullptr);
+
+	if(handle == nullptr)
+	{
+		zlib_filefunc64_def api = zlibApi;
+		handle = unzOpen2_64(archiveName.c_str(), &api);
+	}
+
+	if(!handle)
+		throw DataLoadingException("Failed to open zip archive '" + TextOperations::filesystemPathToUtf8(archiveName) + "'");
+
+	std::unique_ptr<std::remove_pointer_t<unzFile>, decltype(&unzClose)> archiveGuard(handle, &unzClose);
+	unz_file_info64 info{};
+	if(unzGoToFilePos64(handle, &filepos) != UNZ_OK || unzGetCurrentFileInfo64(handle, &info, nullptr, 0, nullptr, 0, nullptr, 0) != UNZ_OK)
+		throw DataLoadingException("Failed to locate '" + resourceName.getName() + "' in '" + TextOperations::filesystemPathToUtf8(archiveName) + "'");
+
+	std::unique_ptr<ModPassword::EncryptedZipReader> encryptedReader;
+	constexpr uLong ZIP_ENCRYPTED_FLAG = 1;
+	if((info.flag & ZIP_ENCRYPTED_FLAG) != 0)
+	{
+		// ZipCrypto and AES use a separate stream. Keep the native path for the Windows I/O callbacks.
+		encryptedReader = std::make_unique<ModPassword::EncryptedZipReader>(zlibApi, archiveName.c_str(), filepos.pos_in_zip_directory);
+		if(encryptedReader->isFailed())
+			throw DataLoadingException("Failed to open encrypted entry '" + resourceName.getName() + "' in '" + TextOperations::filesystemPathToUtf8(archiveName) + "'");
+	}
+	else if(unzOpenCurrentFile(handle) != UNZ_OK)
+		throw DataLoadingException("Failed to open '" + resourceName.getName() + "' in '" + TextOperations::filesystemPathToUtf8(archiveName) + "'");
+
+	auto stream = std::make_unique<CZipStream>(handle, archiveId, info, std::move(encryptedReader));
+	archiveGuard.release();
+	return stream;
 }
 
 bool CZipLoader::existsResource(const ResourcePath & resourceName) const
@@ -218,32 +250,25 @@ static bool extractCurrent(unzFile file, std::ostream & where)
 	return false;
 }
 
+boost::filesystem::path zipFilenameToFilesystemPath(const std::string & filename, bool isUtf8)
+{
+#ifdef VCMI_WINDOWS
+	if (isUtf8)
+		return TextOperations::Utf8TofilesystemPath(filename);
+
+	return boost::filesystem::path(filename);
+#else
+	return boost::filesystem::path(filename);
+#endif
+}
+
 std::vector<std::string> ZipArchive::listFiles()
 {
-	std::vector<std::string> ret;
-
-	int result = unzGoToFirstFile(archive);
-
-	if (result == UNZ_OK)
-	{
-		do
-		{
-			unz_file_info64 info;
-			std::vector<char> zipFilename;
-
-			unzGetCurrentFileInfo64 (archive, &info, nullptr, 0, nullptr, 0, nullptr, 0);
-
-			zipFilename.resize(info.size_filename);
-			// Get name of current file. Contrary to docs "info" parameter can't be null
-			unzGetCurrentFileInfo64(archive, &info, zipFilename.data(), static_cast<uLong>(zipFilename.size()), nullptr, 0, nullptr, 0);
-
-			ret.emplace_back(zipFilename.data(), zipFilename.size());
-
-			result = unzGoToNextFile(archive);
-		}
-		while (result == UNZ_OK);
-	}
-	return ret;
+	std::vector<std::string> result;
+	result.reserve(filePositions.size());
+	for(const auto & entry : filePositions)
+		result.push_back(entry.first);
+	return result;
 }
 
 ZipArchive::ZipArchive(const boost::filesystem::path & from)
@@ -259,7 +284,16 @@ ZipArchive::ZipArchive(const boost::filesystem::path & from)
 #endif
 
 	if (archive == nullptr)
-		throw std::runtime_error("Failed to open file '" + from.string());
+		throw std::runtime_error("Failed to open file '" + TextOperations::filesystemPathToUtf8(from));
+
+	std::unique_ptr<std::remove_pointer_t<unzFile>, decltype(&unzClose)> archiveGuard(archive, &unzClose);
+	const bool success = forEachZipEntry(archive, [this](std::string name, const unz64_file_pos & position)
+	{
+		filePositions.emplace(std::move(name), position);
+	});
+	if(!success)
+		logGlobal->error("Failed to read zip directory in '%s'", TextOperations::filesystemPathToUtf8(from));
+	archiveGuard.release();
 }
 
 ZipArchive::~ZipArchive()
@@ -278,13 +312,28 @@ bool ZipArchive::extract(const boost::filesystem::path & where, const std::vecto
 
 bool ZipArchive::extract(const boost::filesystem::path & where, const std::string & file)
 {
-	if (unzLocateFile(archive, file.c_str(), 1) != UNZ_OK)
+	const auto found = filePositions.find(file);
+	if(found == filePositions.end() || unzGoToFilePos64(archive, &found->second) != UNZ_OK)
 		return false;
 
-	const boost::filesystem::path fullName = where / file;
+	unz_file_info64 info;
+	unzGetCurrentFileInfo64(archive, &info, nullptr, 0, nullptr, 0, nullptr, 0);
+
+	constexpr uLong ZIP_UTF8_FILENAME_FLAG = 1 << 11;
+	const bool isUtf8Filename = (info.flag & ZIP_UTF8_FILENAME_FLAG) != 0;
+
+	const boost::filesystem::path relativeName = zipFilenameToFilesystemPath(file, isUtf8Filename);
+	const boost::filesystem::path fullName = where / relativeName;
 	const boost::filesystem::path fullPath = fullName.parent_path();
 
-	boost::filesystem::create_directories(fullPath);
+	boost::system::error_code error;
+	boost::filesystem::create_directories(fullPath, error);
+	if (error)
+	{
+		logGlobal->error("Failed to create directory '%s'. Reason: %s", TextOperations::filesystemPathToUtf8(fullPath), error.message());
+		return false;
+	}
+
 	// directory. No file to extract
 	// TODO: better way to detect directory? Probably check return value of unzOpenCurrentFile?
 	if (boost::algorithm::ends_with(file, "/"))
@@ -295,9 +344,9 @@ bool ZipArchive::extract(const boost::filesystem::path & where, const std::strin
 	{
 #ifdef VCMI_WINDOWS
 		if (fullName.size() < 260)
-			logGlobal->error("Failed to open file '%s'", fullName.string());
+			logGlobal->error("Failed to open file '%s'", TextOperations::filesystemPathToUtf8(fullName));
 		else
-			logGlobal->error("Failed to open file with long path '%s' (%d characters)", fullName.string(), fullName.size());
+			logGlobal->error("Failed to open file with long path '%s' (%d characters)", TextOperations::filesystemPathToUtf8(fullName), fullName.size());
 #else
 		logGlobal->error("Failed to open file '%s'", fullName.c_str());
 #endif
@@ -309,5 +358,3 @@ bool ZipArchive::extract(const boost::filesystem::path & where, const std::strin
 		return false;
 	return true;
 }
-
-VCMI_LIB_NAMESPACE_END

@@ -32,8 +32,6 @@
 #  include <cstring>
 #endif
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace ModPassword
 {
 
@@ -236,5 +234,3 @@ std::uint8_t antiDebugBias()
 #endif
 
 }
-
-VCMI_LIB_NAMESPACE_END

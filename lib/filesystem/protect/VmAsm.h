@@ -16,8 +16,6 @@
 #include <array>
 #include <cstdint>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace ModPassword
 {
 namespace Vm
@@ -154,5 +152,3 @@ struct Assembler
 
 }
 }
-
-VCMI_LIB_NAMESPACE_END

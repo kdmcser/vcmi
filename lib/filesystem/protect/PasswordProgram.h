@@ -14,8 +14,6 @@
 
 #include <string>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace ModPassword
 {
 
@@ -37,5 +35,3 @@ bool derivePasswordBytes(PasswordByteConsumer consumer, void * context);
 void deriveZipCryptoKeys(ZipCryptoKeys & keys);
 
 }
-
-VCMI_LIB_NAMESPACE_END

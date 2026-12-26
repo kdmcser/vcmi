@@ -13,8 +13,6 @@
 
 #include <cstdint>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace ModPassword
 {
 
@@ -44,5 +42,3 @@ void zipCryptoFeedPassword(ZipCryptoKeys & keys, std::uint8_t passwordByte);
 std::uint8_t zipCryptoDecryptByte(ZipCryptoKeys & keys, std::uint8_t cipherByte);
 
 }
-
-VCMI_LIB_NAMESPACE_END

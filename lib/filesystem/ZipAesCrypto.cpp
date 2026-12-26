@@ -13,8 +13,6 @@
 
 #include <cstring>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace ZipAes
 {
 
@@ -424,5 +422,3 @@ void secureErase(void * data, std::size_t length)
 }
 
 }
-
-VCMI_LIB_NAMESPACE_END

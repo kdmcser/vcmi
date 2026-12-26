@@ -11,15 +11,13 @@
 #include "StdInc.h"
 #include "VCMIDirs.h"
 #include "json/JsonNode.h"
-#include <filesystem>
+#include "texts/TextOperations.h"
 
 #ifdef VCMI_IOS
 #include "iOS_utils.h"
 #elif defined(VCMI_ANDROID)
 #include "CAndroidVMHelper.h"
 #endif
-
-VCMI_LIB_NAMESPACE_BEGIN
 
 namespace bfs = boost::filesystem;
 
@@ -29,29 +27,23 @@ bfs::path IVCMIDirs::userSavePath() const { return userDataPath() / "Saves"; }
 
 bfs::path IVCMIDirs::userExtractedPath() const { return userCachePath() / "extracted"; }
 
-bfs::path IVCMIDirs::fullLibraryPath(const std::string &desiredFolder, const std::string &baseLibName) const
-{
-	return libraryPath() / desiredFolder / libraryName(baseLibName);
-}
-
 std::string IVCMIDirs::genHelpString() const
 {
 	std::vector<std::string> tempVec;
 	for (const bfs::path & path : dataPaths())
-		tempVec.push_back(path.string());
+		tempVec.push_back(TextOperations::filesystemPathToUtf8(path));
 	const auto gdStringA = boost::algorithm::join(tempVec, ":");
 
 	return
-		"  game data:		" + gdStringA + "\n"
-		"  libraries:		" + libraryPath().string() + "\n"
-		"  server:			" + serverPath().string() + "\n"
+		"  game data:\t\t" + gdStringA + "\n"
+		"  server:\t\t\t" + TextOperations::filesystemPathToUtf8(serverPath()) + "\n"
 		"\n"
-		"  user data:		" + userDataPath().string() + "\n"
-		"  user cache:		" + userCachePath().string() + "\n"
-		"  user config:		" + userConfigPath().string() + "\n"
-		"  user logs:		" + userLogsPath().string() + "\n"
-		"  user saves:		" + userSavePath().string() + "\n"
-		"  user extracted:	" + userExtractedPath().string() + "\n";
+		"  user data:\t\t" + TextOperations::filesystemPathToUtf8(userDataPath()) + "\n"
+		"  user cache:\t\t" + TextOperations::filesystemPathToUtf8(userCachePath()) + "\n"
+		"  user config:\t\t" + TextOperations::filesystemPathToUtf8(userConfigPath()) + "\n"
+		"  user logs:\t\t" + TextOperations::filesystemPathToUtf8(userLogsPath()) + "\n"
+		"  user saves:\t\t" + TextOperations::filesystemPathToUtf8(userSavePath()) + "\n"
+		"  user extracted:\t" + TextOperations::filesystemPathToUtf8(userExtractedPath()) + "\n";
 }
 
 void IVCMIDirs::init()
@@ -66,14 +58,6 @@ void IVCMIDirs::init()
 
 #ifdef VCMI_WINDOWS
 
-#ifdef __MINGW32__
-	#define _WIN32_IE 0x0500
-
-	#ifndef CSIDL_MYDOCUMENTS
-	#define CSIDL_MYDOCUMENTS CSIDL_PERSONAL
-	#endif
-#endif // __MINGW32__
-
 #include <windows.h>
 #include <shlobj.h>
 
@@ -86,6 +70,7 @@ class VCMIDirsWIN32 final : public IVCMIDirs
 		bfs::path userConfigPath() const override;
 		bfs::path userLogsPath() const override;
 		bfs::path userSavePath() const override;
+		std::optional<bfs::path> legacyUserDataPath() const override;
 
 		std::vector<bfs::path> dataPaths() const override;
 
@@ -93,19 +78,15 @@ class VCMIDirsWIN32 final : public IVCMIDirs
 		bfs::path mapEditorPath() const override;
 		bfs::path serverPath() const override;
 
-		bfs::path libraryPath() const override;
 		bfs::path binaryPath() const override;
 
-		std::string libraryName(const std::string& basename) const override;
-
 	protected:
+		static std::optional<bfs::path> knownFolderPath(const KNOWNFOLDERID & folder);
+
 		std::unique_ptr<JsonNode> dirsConfig;
 
-		std::wstring GetRawMyDocumentsPath() const;
 		bfs::path getPathFromConfigOrDefault(const std::string& key, const std::function<bfs::path()>& fallbackFunc) const;
 		bfs::path getDefaultUserDataPath() const;
-
-		std::wstring utf8ToWstring(const std::string& str) const;
 };
 
 
@@ -113,9 +94,9 @@ VCMIDirsWIN32::VCMIDirsWIN32()
 {
 	wchar_t currentPath[MAX_PATH];
 	GetModuleFileNameW(nullptr, currentPath, MAX_PATH);
-	auto configPath = std::filesystem::path(currentPath).parent_path() / "config" / "dirs.json";
+	auto configPath = bfs::path(currentPath).parent_path() / "config" / "dirs.json";
 
-	if(!std::filesystem::exists(configPath))
+	if (!bfs::exists(configPath))
 		return;
 
 	std::ifstream in(configPath.wstring(), std::ios::binary);
@@ -123,30 +104,7 @@ VCMIDirsWIN32::VCMIDirsWIN32()
 		return;
 
 	std::string buffer((std::istreambuf_iterator<char>(in)), {});
-	auto u8 = configPath.u8string();
-	std::string utf8Path(u8.begin(), u8.end());
-	dirsConfig = std::make_unique<JsonNode>(reinterpret_cast<const std::byte *>(buffer.data()), buffer.size(), utf8Path);
-}
-
-
-std::wstring VCMIDirsWIN32::utf8ToWstring(const std::string& str) const
-{
-	std::wstring result;
-	int size_needed = MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, nullptr, 0);
-	if (size_needed > 0)
-	{
-		result.resize(size_needed - 1);
-		MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, result.data(), size_needed);
-	}
-	return result;
-}
-
-std::wstring VCMIDirsWIN32::GetRawMyDocumentsPath() const{
-	wchar_t path[MAX_PATH];
-	if (SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, path) == S_OK) {
-		return path;
-	}
-	return L""; 
+	dirsConfig = std::make_unique<JsonNode>(reinterpret_cast<const std::byte *>(buffer.data()), buffer.size(), TextOperations::filesystemPathToUtf8(configPath));
 }
 
 bfs::path VCMIDirsWIN32::getPathFromConfigOrDefault(const std::string& key, const std::function<bfs::path()>& fallbackFunc) const
@@ -158,28 +116,52 @@ bfs::path VCMIDirsWIN32::getPathFromConfigOrDefault(const std::string& key, cons
 	if (!node.isString())
 		return fallbackFunc();
 
-	std::wstring raw = utf8ToWstring(node.String());
-
-	const std::wstring placeholder = L"%USERDOCUMENTS%";
-	size_t pos = raw.find(placeholder);
-	if (pos != std::wstring::npos) {
-		std::wstring docPath = GetRawMyDocumentsPath();
-		if (!docPath.empty()) {
-			raw.replace(pos, placeholder.length(), docPath);
-		}
+	std::wstring raw = TextOperations::Utf8TofilesystemPath(node.String()).native();
+	constexpr std::wstring_view placeholder = L"%USERDOCUMENTS%";
+	if (const auto pos = raw.find(placeholder); pos != std::wstring::npos)
+	{
+		const auto documents = knownFolderPath(FOLDERID_Documents);
+		if (!documents)
+			return fallbackFunc();
+		raw.replace(pos, placeholder.size(), documents->native());
 	}
 
 	wchar_t expanded[MAX_PATH];
-	if (ExpandEnvironmentStringsW(raw.c_str(), expanded, MAX_PATH))
+	const auto length = ExpandEnvironmentStringsW(raw.c_str(), expanded, MAX_PATH);
+	if (length > 0 && length <= MAX_PATH)
 		return bfs::path(expanded);
 	else
 		return bfs::path(raw);
 }
 
+std::optional<bfs::path> VCMIDirsWIN32::knownFolderPath(const KNOWNFOLDERID & folder)
+{
+	PWSTR rawPath = nullptr;
+	std::optional<bfs::path> result;
+	if (SUCCEEDED(SHGetKnownFolderPath(folder, 0, nullptr, &rawPath)))
+		result = bfs::path(rawPath);
+	CoTaskMemFree(rawPath); // must be freed even on failure
+	return result;
+}
+
 bfs::path VCMIDirsWIN32::getDefaultUserDataPath() const
 {
-	std::wstring profileDir = GetRawMyDocumentsPath();
-	return profileDir.empty() ? bfs::path(".") : bfs::path(profileDir) / "My Games" / "vcmi";
+	auto localAppData = knownFolderPath(FOLDERID_LocalAppData);
+	if (localAppData)
+		return *localAppData / "vcmi";
+	return bfs::path(".");
+}
+
+std::optional<bfs::path> VCMIDirsWIN32::legacyUserDataPath() const
+{
+	// user picked the location explicitly - nothing to migrate
+	if (dirsConfig && dirsConfig->isStruct() && (*dirsConfig)["userDataPath"].isString())
+		return std::nullopt;
+
+	auto documents = knownFolderPath(FOLDERID_Documents);
+	if (documents)
+		return *documents / "My Games" / "vcmi";
+	return std::nullopt;
 }
 
 bfs::path VCMIDirsWIN32::userDataPath() const
@@ -216,10 +198,7 @@ bfs::path VCMIDirsWIN32::clientPath() const { return binaryPath() / "VCMI_client
 bfs::path VCMIDirsWIN32::mapEditorPath() const { return binaryPath() / "VCMI_mapeditor.exe"; }
 bfs::path VCMIDirsWIN32::serverPath() const { return binaryPath() / "VCMI_server.exe"; }
 
-bfs::path VCMIDirsWIN32::libraryPath() const { return "."; }
 bfs::path VCMIDirsWIN32::binaryPath() const { return ".";  }
-
-std::string VCMIDirsWIN32::libraryName(const std::string& basename) const { return basename + ".dll"; }
 #elif defined(VCMI_UNIX)
 class IVCMIDirsUNIX : public IVCMIDirs
 {
@@ -235,7 +214,11 @@ bool IVCMIDirsUNIX::developmentMode() const
 {
 	// We want to be able to run VCMI from single directory. E.g to run from build output directory
 	const bool hasConfigs = bfs::exists("config") && bfs::exists("Mods");
-	const bool hasBinaries = bfs::exists("vcmiclient") || bfs::exists("vcmiserver") || bfs::exists("vcmilobby");
+	const bool hasBinaries = bfs::exists("vcmiclient")
+		|| bfs::exists("vcmiserver")
+		|| bfs::exists("vcmilobby")
+		|| bfs::exists("vcmieditor")
+		|| bfs::exists("vcmitest");
 	return hasConfigs && hasBinaries;
 }
 
@@ -248,13 +231,9 @@ class VCMIDirsApple : public IVCMIDirsUNIX
 {
 public:
 	bfs::path userConfigPath() const override;
-
-	std::string libraryName(const std::string& basename) const override;
 };
 
 bfs::path VCMIDirsApple::userConfigPath() const { return userDataPath() / "config"; }
-
-std::string VCMIDirsApple::libraryName(const std::string& basename) const { return "lib" + basename + ".dylib"; }
 
 #ifdef VCMI_IOS
 class VCMIDirsIOS final : public VCMIDirsApple
@@ -266,8 +245,6 @@ public:
 
 	std::vector<bfs::path> dataPaths() const override;
 
-	bfs::path libraryPath() const override;
-	bfs::path fullLibraryPath(const std::string & desiredFolder, const std::string & baseLibName) const override;
 	bfs::path binaryPath() const override;
 };
 
@@ -278,23 +255,14 @@ bfs::path VCMIDirsIOS::userLogsPath() const { return {iOS_utils::documentsPath()
 std::vector<bfs::path> VCMIDirsIOS::dataPaths() const
 {
 	std::vector<bfs::path> paths;
-	paths.reserve(4);
+	paths.reserve(2);
 #ifdef VCMI_IOS_SIM
 	paths.emplace_back(iOS_utils::hostApplicationSupportPath());
 #endif
-	paths.emplace_back(userDataPath());
-	paths.emplace_back(iOS_utils::documentsPath());
 	paths.emplace_back(binaryPath());
 	return paths;
 }
 
-bfs::path VCMIDirsIOS::fullLibraryPath(const std::string & desiredFolder, const std::string & baseLibName) const
-{
-	// iOS has flat libs directory structure
-	return libraryPath() / libraryName(baseLibName);
-}
-
-bfs::path VCMIDirsIOS::libraryPath() const { return {iOS_utils::frameworksPath()}; }
 bfs::path VCMIDirsIOS::binaryPath() const { return {iOS_utils::bundlePath()}; }
 #elif defined(VCMI_MAC)
 class VCMIDirsOSX final : public VCMIDirsApple
@@ -306,7 +274,6 @@ public:
 
 	std::vector<bfs::path> dataPaths() const override;
 
-	bfs::path libraryPath() const override;
 	bfs::path binaryPath() const override;
 
 	void init() override;
@@ -392,7 +359,6 @@ std::vector<bfs::path> VCMIDirsOSX::dataPaths() const
 	return ret;
 }
 
-bfs::path VCMIDirsOSX::libraryPath() const { return "."; }
 bfs::path VCMIDirsOSX::binaryPath() const { return "."; }
 #endif // VCMI_IOS, VCMI_MAC
 
@@ -401,12 +367,8 @@ class VCMIDirsAndroid : public IVCMIDirsUNIX
 {
 	std::string basePath;
 	std::string internalPath;
-	std::string nativePath;
 public:
-	std::string libraryName(const std::string & basename) const override;
-	bfs::path fullLibraryPath(const std::string & desiredFolder, const std::string & baseLibName) const override;
 	bfs::path binaryPath() const override;
-	bfs::path libraryPath() const override;
 	bfs::path userDataPath() const override;
 	bfs::path userCachePath() const override;
 	bfs::path userConfigPath() const override;
@@ -416,24 +378,15 @@ public:
 	void init() override;
 };
 
-std::string VCMIDirsAndroid::libraryName(const std::string & basename) const { return "lib" + basename + ".so"; }
 bfs::path VCMIDirsAndroid::binaryPath() const { return "."; }
-bfs::path VCMIDirsAndroid::libraryPath() const { return nativePath; }
 bfs::path VCMIDirsAndroid::userDataPath() const { return basePath; }
 bfs::path VCMIDirsAndroid::userCachePath() const { return userDataPath() / "cache"; }
 bfs::path VCMIDirsAndroid::userConfigPath() const { return userDataPath() / "config"; }
-
-bfs::path VCMIDirsAndroid::fullLibraryPath(const std::string & desiredFolder, const std::string & baseLibName) const
-{
-	// ignore passed folder (all libraries in android are dumped into a single folder)
-	return libraryPath() / libraryName(baseLibName);
-}
 
 std::vector<bfs::path> VCMIDirsAndroid::dataPaths() const
 {
 	return {
 		internalPath,
-		userDataPath(),
 	};
 }
 
@@ -443,7 +396,6 @@ void VCMIDirsAndroid::init()
 	CAndroidVMHelper envHelper;
 	basePath = envHelper.callStaticStringMethod(CAndroidVMHelper::NATIVE_METHODS_DEFAULT_CLASS, "dataRoot");
 	internalPath = envHelper.callStaticStringMethod(CAndroidVMHelper::NATIVE_METHODS_DEFAULT_CLASS, "internalDataRoot");
-	nativePath = envHelper.callStaticStringMethod(CAndroidVMHelper::NATIVE_METHODS_DEFAULT_CLASS, "nativePath");
 	IVCMIDirsUNIX::init();
 }
 
@@ -457,10 +409,7 @@ public:
 
 	std::vector<bfs::path> dataPaths() const override;
 
-	bfs::path libraryPath() const override;
 	bfs::path binaryPath() const override;
-
-	std::string libraryName(const std::string& basename) const override;
 };
 
 bfs::path VCMIDirsPM::userDataPath() const
@@ -510,15 +459,6 @@ std::vector<bfs::path> VCMIDirsPM::dataPaths() const
 	return ret;
 }
 
-bfs::path VCMIDirsPM::libraryPath() const
-{
-	const char * tempResult;
-	if ((tempResult = getenv("PORTMASTER_HOME")))
-		return bfs::path(tempResult) / "libs";
-	else
-		return M_LIB_DIR;
-}
-
 bfs::path VCMIDirsPM::binaryPath() const
 {
 	const char * tempResult;
@@ -527,8 +467,6 @@ bfs::path VCMIDirsPM::binaryPath() const
 	else
 		return M_BIN_DIR;
 }
-
-std::string VCMIDirsPM::libraryName(const std::string& basename) const { return "lib" + basename + ".so"; }
 
 #elif defined(VCMI_XDG)
 class VCMIDirsXDG : public IVCMIDirsUNIX
@@ -540,10 +478,7 @@ public:
 
 	std::vector<bfs::path> dataPaths() const override;
 
-	bfs::path libraryPath() const override;
 	bfs::path binaryPath() const override;
-
-	std::string libraryName(const std::string& basename) const override;
 };
 
 bfs::path VCMIDirsXDG::userDataPath() const
@@ -574,7 +509,7 @@ bfs::path VCMIDirsXDG::userConfigPath() const
 	const char * tempResult = getenv("XDG_CONFIG_HOME");
 	if (tempResult)
 		return bfs::path(tempResult) / "vcmi";
-	
+
 	tempResult = getenv("HOME");
 	if (tempResult)
 		return bfs::path(tempResult) / ".config" / "vcmi";
@@ -605,7 +540,7 @@ std::vector<bfs::path> VCMIDirsXDG::dataPaths() const
 			std::string dataDirsEnv = tempResult;
 			std::vector<std::string> dataDirs;
 			boost::split(dataDirs, dataDirsEnv, boost::is_any_of(":"));
-			for (auto & entry : boost::adaptors::reverse(dataDirs))
+			for (auto & entry : std::views::reverse(dataDirs))
 				ret.push_back(bfs::path(entry) / "vcmi");
 		}
 		else
@@ -621,14 +556,6 @@ std::vector<bfs::path> VCMIDirsXDG::dataPaths() const
 	return ret;
 }
 
-bfs::path VCMIDirsXDG::libraryPath() const
-{
-	if(developmentMode())
-		return ".";
-	else
-		return M_LIB_DIR;
-}
-
 bfs::path VCMIDirsXDG::binaryPath() const
 {
 	if(developmentMode())
@@ -636,8 +563,6 @@ bfs::path VCMIDirsXDG::binaryPath() const
 	else
 		return M_BIN_DIR;
 }
-
-std::string VCMIDirsXDG::libraryName(const std::string& basename) const { return "lib" + basename + ".so"; }
 
 #endif // VCMI_APPLE, VCMI_ANDROID, VCMI_XDG
 #endif // VCMI_WINDOWS, VCMI_UNIX
@@ -665,6 +590,24 @@ namespace VCMIDirs
 		std::call_once(flag, [] { singleton.init(); });
 		return singleton;
 	}
-}
 
-VCMI_LIB_NAMESPACE_END
+	const std::string & appIdentifier()
+	{
+		static const std::string identifier = []() -> std::string
+		{
+#ifdef VCMI_ANDROID
+			// package name differs between release, daily and debug builds
+			CAndroidVMHelper envHelper;
+			return envHelper.callStaticStringMethod(CAndroidVMHelper::NATIVE_METHODS_DEFAULT_CLASS, "applicationId");
+#elif defined(VCMI_FLATPAK)
+			return "eu.vcmi.VCMI";
+#elif defined(VCMI_XDG)
+			// matches vcmiclient.desktop, which is needed for window icon lookup
+			return "vcmiclient";
+#else
+			return "eu.vcmi.VCMI";
+#endif
+		}();
+		return identifier;
+	}
+}

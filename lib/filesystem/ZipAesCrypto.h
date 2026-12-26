@@ -19,8 +19,6 @@
 #endif
 #include <openssl/sha.h>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 /// Cryptographic primitives required for WinZip AES (AE-1 / AE-2) decryption.
 ///
 /// SHA-1 and AES use OpenSSL directly: reading and writing encrypted zips is a CPU-intensive path, and
@@ -205,5 +203,3 @@ void deriveAesKeys(Strength strength, const PasswordByteSource & password,
 void secureErase(void * data, std::size_t length);
 
 }
-
-VCMI_LIB_NAMESPACE_END

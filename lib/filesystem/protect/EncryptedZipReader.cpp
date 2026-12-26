@@ -14,8 +14,6 @@
 #include <cstring>
 #include <vector>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace ModPassword
 {
 
@@ -469,5 +467,3 @@ void EncryptedZipReader::finishEntry()
 }
 
 }
-
-VCMI_LIB_NAMESPACE_END

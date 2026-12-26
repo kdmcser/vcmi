@@ -17,8 +17,6 @@
 #include <cstdint>
 #include <vector>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace ModPassword
 {
 
@@ -315,5 +313,3 @@ void deriveZipCryptoKeys(ZipCryptoKeys & keys)
 }
 
 }
-
-VCMI_LIB_NAMESPACE_END
