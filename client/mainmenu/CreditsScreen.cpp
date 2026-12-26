@@ -33,15 +33,25 @@ CreditsScreen::CreditsScreen(Rect rect)
 
 	addUsedEvents(TIME);
 
-	std::string contributorsText = "";
-	std::string contributorsTask = "";
-	for (auto & element : contributors) 
+	const auto formatContributors = [](const auto & entries, bool translateTasks)
 	{
-		if(element[0] != contributorsTask)
-			contributorsText += "\r\n\r\n{" + LIBRARY->generaltexth->translate("vcmi.credits." + boost::to_lower_copy(element[0])) + ":}\r\n";
-		contributorsText += (element[1] != "" ? element[1] : element[2]) + "\r\n";
-		contributorsTask = element[0];
-	}
+		std::string result;
+		std::string previousTask;
+		for(const auto & entry : entries)
+		{
+			const auto & task = entry[0];
+			if(task != previousTask)
+			{
+				const auto & heading = translateTasks
+					? LIBRARY->generaltexth->translate("vcmi.credits." + boost::to_lower_copy(task))
+					: task;
+				result += "\r\n\r\n{" + heading + ":}\r\n";
+				previousTask = task;
+			}
+			result += (entry[1].empty() ? entry[2] : entry[1]) + "\r\n";
+		}
+		return result;
+	};
 
 	auto textFile = CResourceHandler::get()->load(ResourcePath("DATA/CREDITS.TXT"))->readAll();
 	std::string text((char *)textFile.first.get(), textFile.second);
@@ -78,7 +88,10 @@ CreditsScreen::CreditsScreen(Rect rect)
 		{ "core.credits.visitUsOnTheWeb",     "Visit us on the Web"  }
 	});
 
-	text = "{- " + LIBRARY->generaltexth->translate("vcmi.credits.vcmi") + " -}\r\n" + contributorsText + "\r\n\r\n{" + LIBRARY->generaltexth->translate("vcmi.credits.website") + ":}\r\nhttps://vcmi.eu\r\n\r\n\r\n\r\n\r\n{- " + LIBRARY->generaltexth->translate("vcmi.credits.heroes") + " -}\r\n\r\n\r\n" + text;
+	text = "{- 英雄无敌3东方秘境 -}\r\n" + formatContributors(h3eContributors, false) + "\r\n\r\n\r\n"
+		+ "{- " + LIBRARY->generaltexth->translate("vcmi.credits.vcmi") + " -}\r\n" + formatContributors(contributors, true)
+		+ "\r\n\r\n{" + LIBRARY->generaltexth->translate("vcmi.credits.website") + ":}\r\nhttps://vcmi.eu\r\n\r\n\r\n\r\n\r\n"
+		+ "{- " + LIBRARY->generaltexth->translate("vcmi.credits.heroes") + " -}\r\n\r\n\r\n" + text;
 	credits = std::make_shared<CMultiLineLabel>(Rect(pos.w - 350, 0, 350, 600), FONT_CREDITS, ETextAlignment::CENTER, Colors::WHITE, text);
 	credits->scrollTextTo(-600); // move all text below the screen
 }
